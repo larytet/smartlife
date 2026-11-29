@@ -121,8 +121,8 @@ backends do that; pick one when you build:
 
 The Kotlin backend (`data/tuyaapp/`) signs and encrypts requests exactly as the SDK does (`protocols/protocols.md` §4; unit
 tests compare it byte for byte with `tools/tuya_sdk/`). It needs `bitmap_key` in `tuya.toml`: run
-`python3.11 tools/tuya_sdk/generate_tuya_bitmap_key.py --write-toml` once. It does not do Bluetooth pairing, which only the SDK
-build offers. The security AAR in `app/libs` is needed only to generate that key, not by the Kotlin build.
+`python3.11 tools/tuya_sdk/generate_tuya_bitmap_key.py --write-toml` once. It also pairs 0xFD50 Bluetooth modules (`data/tuyaapp/ble/`, protocol in `protocols/protocols.md` §2; the same exchange runs from a
+laptop with `tools/tuya_ble_pair.py`). Other Bluetooth device families (Tuya mesh, beacons) are SDK-only. The security AAR in `app/libs` is needed only to generate that key, not by the Kotlin build.
 
 ### Pairing a device from the command line
 Put the device in AP mode (hold its button until the light blinks slowly; it then shows a `SmartLife-XXXX` hotspot).

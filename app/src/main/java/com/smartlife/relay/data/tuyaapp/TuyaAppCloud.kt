@@ -6,6 +6,9 @@ import com.smartlife.relay.data.tuya.CloudSchedule
 import com.smartlife.relay.data.tuya.DataPoint
 import com.smartlife.relay.data.tuya.PairingToken
 import com.smartlife.relay.data.tuya.TuyaCloud
+import com.smartlife.relay.data.tuyaapp.ble.BleCloud
+import com.smartlife.relay.data.tuyaapp.ble.BleKeys
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,7 +24,7 @@ import java.util.TimeZone
  * The part of [TuyaCloud] that pairing needs, answered by Tuya's app gateway for the signed-in account, with no SDK binaries.
  * [session] says who is signed in. Control and schedules are not offered, as with the SDK-backed class.
  */
-class TuyaAppCloud(private val client: TuyaAppClient, private val session: () -> TuyaSession?) : TuyaCloud {
+class TuyaAppCloud(private val client: TuyaAppClient, private val session: () -> TuyaSession?) : TuyaCloud, BleCloud {
     private var homeId: Long? = null
 
     private fun signedIn() = session() ?: throw CloudException(null, "Not signed in")
@@ -74,6 +77,36 @@ class TuyaAppCloud(private val client: TuyaAppClient, private val session: () ->
             productId = d["productId"].text().ifBlank { null }, uid = null, switchOn = null,
             localKey = d["localKey"].text().ifBlank { null }, activeTime = ((d["activeTime"] ?: d["time"]).number())?.takeIf { it > 0 },
         )
+    }
+
+    // --- Bluetooth setup (protocols/protocols.md section 2.2) ---------------------------------------------------------------
+
+    override suspend fun wifiToken(): PairingToken = pairingToken()
+
+    /** `encryptedAuthKey` is itself the AES key (key11) and `random` the IV of the first message; neither is decrypted here. */
+    override suspend fun bleKeys(uuid: String): BleKeys {
+        val r = wrap("get the device keys") {
+            client.call("m.thing.device.auth.key.get", "3.0", buildJsonObject { put("mac", ""); put("uuid", uuid) }, signedIn())
+        } as? JsonObject ?: throw CloudException(null, "No device keys")
+        val key = r["encryptedAuthKey"].text().unhex(); val iv = r["random"].text().unhex()
+        if (key.size != 16 || iv.size != 16) throw CloudException(null, "The cloud returned unusable device keys")
+        return BleKeys(key, iv)
+    }
+
+    override suspend fun securityConfig(): JsonObject = wrap("get the server settings") {
+        client.call("smartlife.m.device.security.config", "1.0", buildJsonObject { put("securityLevel", 0) }, signedIn())
+    } as? JsonObject ?: throw CloudException(null, "No server settings")
+
+    override suspend fun waitForDevice(token: String, timeoutMs: Long): CloudDevice? {
+        val s = signedIn(); val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val r = wrap("check for the new device") {
+                client.call("smartlife.m.device.list.token", "5.0", buildJsonObject { put("token", token) }, s)
+            } as? JsonObject
+            ((r?.get("successDevices") as? JsonArray)?.firstOrNull() as? JsonObject)?.let { d -> toDevice(d)?.let { return it } }
+            delay(2_000)
+        }
+        return null
     }
 
     override suspend fun setSwitch(deviceId: String, on: Boolean): Boolean = unsupported()

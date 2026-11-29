@@ -26,5 +26,5 @@ object TuyaBackend {
         TuyaAppAuth(TuyaAppRuntime.client(context.applicationContext), TuyaAppRuntime.SessionStore(context.applicationContext), holder(context))
 
     fun pairing(context: Context, store: SharedDeviceStore, hotspot: HotspotConnector, wifi: WifiScanner): PairingService =
-        TuyaAppPairing(store, hotspot, wifi, holder(context).cloud)
+        TuyaAppPairing(store, hotspot, wifi, holder(context).cloud, com.smartlife.relay.data.tuyaapp.ble.TuyaBleRadio(context.applicationContext))
 }

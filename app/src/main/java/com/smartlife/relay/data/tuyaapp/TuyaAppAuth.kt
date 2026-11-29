@@ -3,6 +3,15 @@ package com.smartlife.relay.data.tuyaapp
 import com.smartlife.relay.data.shared.SharedDeviceStore
 import com.smartlife.relay.data.tuya.ApPairingService
 import com.smartlife.relay.data.tuya.HotspotConnector
+import com.smartlife.relay.data.tuyaapp.ble.BleModule
+import com.smartlife.relay.data.tuyaapp.ble.BlePairException
+import com.smartlife.relay.data.tuyaapp.ble.TuyaBlePairer
+import com.smartlife.relay.data.tuyaapp.ble.TuyaBleRadio
+import com.smartlife.relay.data.tuya.CloudException
+import com.smartlife.relay.domain.Device
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import com.smartlife.relay.domain.AuthRepository
 import com.smartlife.relay.domain.PairCandidate
 import com.smartlife.relay.domain.PairFailure
@@ -73,18 +82,57 @@ class TuyaAppCloudHolder(client: TuyaAppClient) {
     fun forgetHome() = cloud.forgetHome()
 }
 
-/** Wi-Fi setup through the device's hotspot, with the pairing token and the device's local key from the app gateway. */
+/**
+ * Sets a device up with the app gateway's pairing token and keys: over the device's own hotspot, or, with [radio], over Bluetooth
+ * (the module is given the Wi-Fi details directly). The device's local key comes back from the cloud when it registers.
+ */
 class TuyaAppPairing(
     private val store: SharedDeviceStore,
     hotspot: HotspotConnector,
     scanner: WifiScanner,
     private val cloud: TuyaAppCloud,
+    private val radio: TuyaBleRadio? = null,
+    private val country: () -> String = { Locale.getDefault().country.ifEmpty { "US" } },
 ) : PairingService {
     private val inner = ApPairingService(cloud, hotspot, scanner)
+    private val modules = java.util.concurrent.ConcurrentHashMap<String, BleModule>()
+    private val pairer = radio?.let { r -> TuyaBlePairer(cloud, { m -> r.connect(m) }, country) }
 
-    override fun candidates(): Flow<PairCandidate> = inner.candidates()
+    override val bluetoothPairing: Boolean = radio != null
 
-    override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = flow {
+    override fun candidates(): Flow<PairCandidate> =
+        if (radio == null) inner.candidates() else merge(inner.candidates(), bluetoothCandidates(radio))
+
+    private fun bluetoothCandidates(radio: TuyaBleRadio): Flow<PairCandidate> = radio.modules().map { m ->
+        modules[m.address] = m
+        PairCandidate(m.address, m.name, "Bluetooth setup", canPair = true)
+    }
+
+    override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> =
+        if (pairer != null && modules.containsKey(candidate.id)) pairOverBluetooth(pairer, modules.getValue(candidate.id), candidate, ssid, password)
+        else pairOverHotspot(candidate, ssid, password)
+
+    private fun pairOverBluetooth(p: TuyaBlePairer, module: BleModule, candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> =
+        channelFlow {
+            try {
+                val device = p.pair(module, ssid, password) { step, percent -> trySend(PairingEvent.Progress(step, percent)) }
+                val key = device.localKey
+                if (key.isNullOrBlank()) { send(PairingEvent.Failed(PairFailure.CLOUD_ERROR)); return@channelFlow }
+                val name = device.name.ifBlank { candidate.name }
+                store.put(SharedDevice(device.id, key, name))
+                send(PairingEvent.Done(Device(device.id, name, null, device.category, device.online)))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BlePairException) {
+                android.util.Log.d("SmartLifePair", "bluetooth pairing failed: ${e.message}")
+                send(PairingEvent.Failed(e.reason))
+            } catch (e: CloudException) {
+                android.util.Log.d("SmartLifePair", "cloud error: ${e.message}")
+                send(PairingEvent.Failed(PairFailure.CLOUD_ERROR))
+            }
+        }
+
+    private fun pairOverHotspot(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = flow {
         inner.pair(candidate, ssid, password).collect { event ->
             if (event is PairingEvent.Done) {
                 val key = runCatching { cloud.devices().firstOrNull { it.id == event.device.id }?.localKey }.getOrNull()

@@ -124,3 +124,7 @@ internal fun hmacHex(key: ByteArray, msg: ByteArray): String =
     Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(msg).hex()
 
 internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
+
+internal fun String.unhex(): ByteArray =
+    if (length % 2 != 0 || !all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) ByteArray(0)
+    else ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }
