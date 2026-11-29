@@ -80,8 +80,8 @@ class TuyaBlePairerTest {
         override fun close() { closed = true }
     }
 
-    private fun pairer(cloud: BleCloud, link: BleLink?, step: Long = 2_000, join: Long = 2_000) =
-        TuyaBlePairer(cloud, { link ?: error("no radio") }, { "IL" }, stepTimeoutMs = step, joinWaitMs = join, registerWaitMs = 500)
+    private fun pairer(cloud: BleCloud, link: BleLink?, step: Long = 2_000, join: Long = 2_000, advertising: Boolean = true) =
+        TuyaBlePairer(cloud, { link ?: error("no radio") }, { "IL" }, stepTimeoutMs = step, joinWaitMs = join, registerWaitMs = 500, advertising = { advertising })
 
     @Test fun pairs_a_module_and_returns_the_registered_device() = runBlocking {
         val cloud = FakeCloud(); val sim = SimModule(key11); val progress = mutableListOf<Int>()
@@ -101,6 +101,20 @@ class TuyaBlePairerTest {
         val sim = SimModule(key11, dropAfterWifi = true)
         val device = kotlinx.coroutines.withTimeout(5_000) { pairer(FakeCloud(), sim, join = 20_000).pair(module, "HomeNet", "pw") { _, _ -> } }
         assertEquals("dev1", device.id); assertTrue(sim.closed)
+    }
+
+    @Test fun a_module_that_stopped_advertising_is_reported_at_once() = runBlocking {
+        val cloud = FakeCloud()
+        try { pairer(cloud, SimModule(key11), advertising = false).pair(module, "n", "p") { _, _ -> }; fail() }
+        catch (e: BlePairException) { assertEquals(PairFailure.NOT_IN_PAIRING_MODE, e.reason) }
+        assertTrue("no cloud call is wasted on a module that is gone", cloud.calls.isEmpty())
+    }
+
+    @Test fun the_link_is_closed_when_the_cloud_fails() = runBlocking {
+        val sim = SimModule(key11)
+        val failing = object : BleCloud by FakeCloud() { override suspend fun bleKeys(uuid: String): BleKeys { kotlinx.coroutines.delay(50); throw com.smartlife.relay.data.tuya.CloudException(null, "no keys") } }
+        try { pairer(failing, sim).pair(module, "n", "p") { _, _ -> }; fail() } catch (e: com.smartlife.relay.data.tuya.CloudException) { }
+        kotlinx.coroutines.delay(50); assertTrue(sim.closed)
     }
 
     @Test fun a_refused_pair_request_is_a_bluetooth_error() = runBlocking {

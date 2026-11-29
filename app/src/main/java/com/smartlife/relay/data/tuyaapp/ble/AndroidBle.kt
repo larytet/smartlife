@@ -19,6 +19,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -48,6 +49,23 @@ class TuyaBleRadio(private val context: Context) {
         }
         scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
         awaitClose { runCatching { scanner.stopScan(callback) } }
+    }
+
+    /** True when the module is heard advertising within [timeoutMs]. */
+    suspend fun isAdvertising(module: BleModule, timeoutMs: Long = 6_000): Boolean {
+        val scanner = adapter?.bluetoothLeScanner ?: return false
+        return withTimeoutOrNull(timeoutMs) {
+            callbackFlow {
+                val callback = object : ScanCallback() {
+                    override fun onScanResult(callbackType: Int, result: ScanResult) { trySend(Unit) }
+                    override fun onScanFailed(errorCode: Int) { close() }
+                }
+                val filter = android.bluetooth.le.ScanFilter.Builder().setDeviceAddress(module.address).build()
+                scanner.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+                awaitClose { runCatching { scanner.stopScan(callback) } }
+            }.first()
+            true
+        } ?: false
     }
 
     suspend fun connect(module: BleModule): BleLink = GattLink.open(context, adapter ?: error("Bluetooth is not available"), module.address)

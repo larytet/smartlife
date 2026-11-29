@@ -7,6 +7,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A Tuya module found advertising: its address, the uuid decrypted from the advertisement, and its product key. */
@@ -48,17 +50,32 @@ class TuyaBlePairer(
     private val joinWaitMs: Long = 25_000,
     private val stepTimeoutMs: Long = 10_000,
     private val log: (String) -> Unit = {},
+    /** True when the module is heard advertising right now. The module only advertises for about 100 s after it enters pairing mode. */
+    private val advertising: suspend (BleModule) -> Boolean = { true },
 ) {
     suspend fun pair(module: BleModule, ssid: String, password: String, progress: (String, Int) -> Unit): CloudDevice {
-        progress("Asking the cloud for keys", 5)
-        val token = cloud.wifiToken()
-        val region = cloud.securityConfig()
-        val keys = cloud.bleKeys(module.uuid)
+        progress("Looking for the device", 3)
+        if (!advertising(module)) throw BlePairException(PairFailure.NOT_IN_PAIRING_MODE, "the device is not advertising; put it back in pairing mode")
+        val keysAndLink = coroutineScope {
+            // Connect while the cloud answers: the module's pairing window is short, so no time is wasted waiting for the keys first.
+            progress("Connecting to the device", 10)
+            val linkJob = async { try { connect(module) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw BlePairException(PairFailure.BLUETOOTH_ERROR, "connect: ${e.message}") } }
+            try {
+                progress("Asking the cloud for keys", 15)
+                val token = cloud.wifiToken()
+                val region = cloud.securityConfig()
+                val keys = cloud.bleKeys(module.uuid)
+                log("keys and token ready for ${module.uuid.takeLast(4)}")
+                Triple(token, region, keys) to linkJob.await()
+            } catch (e: Throwable) {
+                linkJob.cancel()
+                if (linkJob.isCompleted && !linkJob.isCancelled) runCatching { linkJob.getCompleted().close() }
+                throw e
+            }
+        }
+        val (token, region, keys) = keysAndLink.first
+        val link = keysAndLink.second
         val wifiToken = (region["code"]?.jsonPrimitive?.contentOrNull?.substringBefore('-') ?: token.region) + token.token + token.secret
-
-        log("keys and token ready for ${module.uuid.takeLast(4)}; connecting")
-        progress("Connecting to the device", 20)
-        val link = try { connect(module) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw BlePairException(PairFailure.BLUETOOTH_ERROR, "connect: ${e.message}") }
         link.use {
             val session = newSession(keys, module.uuid)
             val reader = Reader(link)

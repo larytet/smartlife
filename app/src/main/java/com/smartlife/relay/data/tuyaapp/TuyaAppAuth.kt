@@ -97,7 +97,7 @@ class TuyaAppPairing(
 ) : PairingService {
     private val inner = ApPairingService(cloud, hotspot, scanner)
     private val modules = java.util.concurrent.ConcurrentHashMap<String, BleModule>()
-    private val pairer = radio?.let { r -> TuyaBlePairer(cloud, { m -> r.connect(m) }, country, log = { android.util.Log.d("SmartLifePair", "ble: $it") }) }
+    private val pairer = radio?.let { r -> TuyaBlePairer(cloud, { m -> r.connect(m) }, country, log = { android.util.Log.d("SmartLifePair", "ble: $it") }, advertising = { m -> r.isAdvertising(m) }) }
 
     override val bluetoothPairing: Boolean = radio != null
 
