@@ -37,22 +37,67 @@ The "Continue with Google" button appears only when `google.webClientId=<OAuth w
 "Android" OAuth client for package `com.smartlife.relay` with the SHA-1 of the signing certificate. Without it the
 button is hidden. The demo backend accepts any Google token; a real backend must verify the ID token.
 
-## Tuya account setup
-One-time developer setup; end users never do this. Keys go in `tuya.toml` (never committed). The official Smart Life
-app is used **once**, for the QR scan in step 3, and never again.
-1. Register at https://iot.tuya.com (email, slider CAPTCHA, emailed verification code, password).
-2. Create the cloud project: Cloud > Development > Create Cloud Project. Industry "Smart Home", development method
-   "Smart Home", data center matching your Smart Life account's region (Central Europe is `eu`). Authorize the
-   recommended APIs (IoT Core, Authorization Token Management, Smart Home Basic Service). Copy the Access ID/Secret and
-   the region into the `[cloud]` section of `tuya.toml`: `access_id`, `access_secret`, `region`.
-3. Link your Smart Life account to the project: the project's Devices > Link App Account > Add App Account, then in the
-   Smart Life app Me > scan icon, scan the QR code, and choose "Automatic Link". This lets the project issue pairing
-   tokens for your account and see its devices.
-4. Pair a device with `tools/tuya_ap.py` (see below). Its credentials can then be read with the project keys.
+## Tuya setup from scratch
+The whole flow, starting from nothing but an e-mail address. It is a one-time job for whoever builds the app; end users
+never do it. Console menu names are from the Tuya console at the time of writing and may differ slightly.
 
-**Optional, not used by the current code:** an "App SDK" app (App > App SDK > SDK Development > Create App) and its
-Android/iOS AppKey/AppSecret. That is only needed if you later decide to integrate Tuya's native SDK, which gives
-in-app sign-up and Tuya's own pairing flows. Nothing in this repository reads `[android]` or `[ios]` in `tuya.toml`.
+You need: an e-mail address, an Android phone (10+), a 2.4 GHz Wi-Fi network, and a Tuya Wi-Fi device.
+
+**A. Two accounts, both free, both with your e-mail**
+1. **Smart Life account** (the consumer account the devices will belong to): install the Smart Life app, tap Register,
+   enter the e-mail, the emailed code and a password. Pick the country that matches your region (Europe is the `eu`
+   data center). The country cannot be changed later without a new account.
+2. **Tuya developer account:** register at https://iot.tuya.com (e-mail, slider CAPTCHA, emailed code, password) and
+   open the console for your region (for Europe, https://eu.platform.tuya.com). This is a different account from step 1.
+
+**B. A cloud project (gives the Access ID and Secret)**
+3. Cloud > Development > Create Cloud Project. Industry "Smart Home", development method "Smart Home", and the data
+   center matching your Smart Life account (Central Europe is `eu`).
+4. Authorize the recommended APIs when asked: IoT Core, Authorization Token Management, Smart Home Basic Service.
+   IoT Core is a trial subscription that has to be renewed from time to time; if calls start failing with permission
+   errors, renew it.
+5. Project Overview shows the **Access ID** and **Access Secret**. Copy them.
+
+**C. Link your Smart Life account to the project**
+6. In the project: Devices > Link App Account > Add App Account. A QR code appears.
+7. In the Smart Life app: Me > the scan icon (top right), scan the QR code and choose "Automatic Link". The account
+   appears in the Link App Account list; its devices become visible to the project and it can now issue pairing tokens.
+
+**D. Give the app the keys**
+8. Either put them in `tuya.toml` (never committed) before building, so the APK has them built in:
+   ```
+   [cloud]
+   access_id = "..."
+   access_secret = "..."
+   region = "eu"
+   ```
+   or build without the file and type them into the app under Settings > Adding new devices. Keys typed in Settings
+   replace the built-in ones and are stored encrypted; "Go back to the built-in keys" removes them.
+
+**E. Pair a device**
+9. Put the device in pairing mode (hold its button until the light blinks slowly; it shows a `SmartLife-XXXX`
+   hotspot). In the app tap Add and follow it, or use the command line (below). The device registers under your Smart
+   Life account and its local key is kept on the phone.
+10. **Share** it to other phones with a QR or pasted code (open the device, *Share device*). They need no keys and no
+    account.
+
+**Unlinking the account** (to stop the project seeing it): Devices > Link App Account, click the **"..."** at the end of
+the account's row (next to Manage Devices) and choose **Unlink**. The devices stay in your Smart Life account. Pairing
+from the app stops working until an account is linked again. Save each device's local key first.
+
+### Optional: your own App SDK app (not used by the current code)
+Tuya's native SDK gives in-app sign-up and Tuya's own pairing flows, and does not need the cloud project or the account
+link. It needs your own AppKey and AppSecret. Nothing in this repository reads `[android]` or `[ios]` in `tuya.toml`.
+1. In the developer console: App > App SDK > SDK Development > Create App.
+2. Enter an app name and choose the platform (Android and/or iOS).
+3. Android: package name `com.smartlife.relay` (must match the app id exactly) and the SHA-256 of the signing
+   certificate. Get it with `keytool -list -v -keystore <your.jks>`. Debug and release builds have different
+   certificates, so register each one you use.
+4. Save. The app page shows the **AppKey** and **AppSecret** per platform. Copy them into `tuya.toml` under `[android]`.
+5. Enable the SDK packages the page offers (for example the Smart Life App SDK) and follow Tuya's integration guide for
+   the native security files and SDK initialisation.
+Devices paired through the official Smart Life app belong to Smart Life's user pool and are not visible to your own SDK
+app; they would have to be paired again through it.
 
 ### Pairing a device from the command line
 Put the device in AP mode (hold its button until the light blinks slowly; it then shows a `SmartLife-XXXX` hotspot).
@@ -68,8 +113,8 @@ on hardware.
 - **Using the app: no sign-in at all**, and no keys are needed to control devices or to import shared ones.
 - **Pairing in the app:** the APK comes with the developer's Access ID and Access Secret built in (from `tuya.toml`),
   so the user does nothing. They can be replaced with your own in Settings > Adding new devices.
-- **Setting up:** a free Tuya developer account and cloud project (steps 1 and 2), plus **one** Smart Life account linked
-  to it with a one-time QR scan (step 3). Activating a device registers it in the cloud under that account, which is why
+- **Setting up:** a free Tuya developer account and cloud project (steps 2 to 5), plus **one** Smart Life account linked
+  to it with a one-time QR scan (steps 6 and 7). Activating a device registers it in the cloud under that account, which is why
   the pairing token is issued for it. After that the account is never used interactively.
 - Only flashing different firmware on the device avoids Tuya's cloud completely; that is not covered here.
 
