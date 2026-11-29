@@ -165,3 +165,20 @@ advertisement. Therefore:
 
 Steps 3 and 4 are safe to run: they only enable notifications, read, and send a message the module cannot decrypt.
 Step 5 changes device state and needs account credentials.
+
+### Tools
+
+`tools/tuya_ble_probe.py` (Linux, BlueZ over D-Bus) implements steps 1 to 4:
+
+```
+python3 tools/tuya_ble_probe.py scan                       # step 1
+python3 tools/tuya_ble_probe.py inspect <ADDRESS>          # steps 2 and 3
+python3 tools/tuya_ble_probe.py info <ADDRESS> --dry-run   # step 4, prints the frames only
+python3 tools/tuya_ble_probe.py info <ADDRESS>             # step 4, sends the device-info request
+```
+
+`tools/tuya_ble_frame.py` holds the framing from section 2, and `python3 -m unittest tools.test_tuya_ble_frame`
+runs its 19 self-consistency tests. The tool has no pair or data-point command on purpose.
+
+The module only advertises while it is in pairing mode (it stops after a few minutes), and BlueZ forgets an unpaired
+device about 30 seconds after its last advertisement. Put the module back into pairing mode before each run.
