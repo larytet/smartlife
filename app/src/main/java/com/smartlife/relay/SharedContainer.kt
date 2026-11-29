@@ -11,6 +11,7 @@ import com.smartlife.relay.data.shared.KeyedPairing
 import com.smartlife.relay.data.shared.KeystorePairingKeys
 import com.smartlife.relay.data.shared.PairingKeys
 import com.smartlife.relay.data.tuya.AndroidHotspotConnector
+import com.smartlife.relay.data.tuya.CloudConfig
 import com.smartlife.relay.data.tuya.AndroidWifiScanner
 import com.smartlife.relay.data.tuya.TuyaCloudClient
 import com.smartlife.relay.data.shared.NoTimers
@@ -31,7 +32,8 @@ object SharedContainer {
     fun create(
         context: Context,
         store: SharedDeviceStore = KeystoreSharedDeviceStore(context),
-        keys: PairingKeys = KeystorePairingKeys(context),
+        keys: PairingKeys = KeystorePairingKeys(
+            context, CloudConfig(BuildConfig.TUYA_CLOUD_ACCESS_ID, BuildConfig.TUYA_CLOUD_ACCESS_SECRET, BuildConfig.TUYA_CLOUD_REGION)),
     ): AppContainer {
         val wifi = AndroidWifiScanner(context)
         val dir = LanDirectory(store)

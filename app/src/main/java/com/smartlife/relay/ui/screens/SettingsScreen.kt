@@ -60,19 +60,28 @@ fun SettingsScreen(c: AppContainer) {
 /** Asks for the Tuya project keys once; they are kept encrypted and used only to set up new devices. */
 @Composable
 private fun PairingKeysSection(keys: com.smartlife.relay.data.shared.PairingKeys) {
-    val saved by keys.config.collectAsState()
+    val active by keys.config.collectAsState()
+    val custom by keys.custom.collectAsState()
     var id by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
     var secret by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
     var region by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("eu") }
     var show by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Adding new devices", style = MaterialTheme.typography.titleMedium)
-        if (saved != null) {
-            Text("Project keys are saved on this phone (encrypted).", modifier = Modifier.testTag("keys-saved"))
-            OutlinedButton({ keys.clear() }, Modifier.fillMaxWidth().testTag("keys-clear")) { Text("Remove saved keys") }
-        } else {
-            Text("Setting up a new device needs the Access ID and Access Secret of your Tuya cloud project (not your account password). " +
-                "Enter them once; they are stored encrypted on this phone and are not needed to control devices.",
+        Text(
+            when {
+                custom -> "Using the keys you entered (stored encrypted on this phone)."
+                active != null -> "Using the keys built into the app."
+                else -> "No keys yet."
+            },
+            modifier = Modifier.testTag("keys-saved"),
+        )
+        if (custom) OutlinedButton({ keys.clear() }, Modifier.fillMaxWidth().testTag("keys-clear")) {
+            Text(if (keys.config.value != null && active != null) "Go back to the built-in keys" else "Remove my keys")
+        }
+        run {
+            Text("Setting up a new device needs the Access ID and Access Secret of a Tuya cloud project (not an account password). " +
+                "Enter your own to replace the default; they are stored encrypted and are not needed to control devices.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.material3.OutlinedTextField(id, { id = it.trim() }, label = { Text("Access ID") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("keys-id"))
@@ -83,7 +92,7 @@ private fun PairingKeysSection(keys: com.smartlife.relay.data.shared.PairingKeys
             androidx.compose.material3.OutlinedTextField(region, { region = it.trim().lowercase() }, label = { Text("Data center: eu, us, cn or in") },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("keys-region"))
             androidx.compose.material3.Button({ keys.save(com.smartlife.relay.data.tuya.CloudConfig(id, secret, region.ifBlank { "eu" })); id = ""; secret = "" },
-                enabled = id.isNotBlank() && secret.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("keys-save")) { Text("Save keys") }
+                enabled = id.isNotBlank() && secret.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("keys-save")) { Text("Use these keys") }
         }
     }
 }

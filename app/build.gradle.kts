@@ -19,6 +19,23 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Default Tuya cloud project keys, read from the [cloud] section of tuya.toml (gitignored) and compiled into the APK.
+// They only set up new devices, and can be replaced in Settings. An APK built with them must NOT be published; without
+// tuya.toml the fields are empty and the app asks for keys instead.
+val tuyaCloud: Map<String, String> = run {
+    val f = rootProject.file("tuya.toml")
+    val out = mutableMapOf<String, String>()
+    if (f.exists()) {
+        var inCloud = false
+        f.forEachLine { raw ->
+            val line = raw.trim()
+            if (line.startsWith("[")) inCloud = line == "[cloud]"
+            else if (inCloud) Regex("""(\w+)\s*=\s*"([^"]*)"""").matchEntire(line)?.let { out[it.groupValues[1]] = it.groupValues[2] }
+        }
+    }
+    out
+}
+
 android {
     namespace = "com.smartlife.relay"
     compileSdk = 35
@@ -32,6 +49,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // OAuth "Web application" client ID of the Google Cloud project; empty hides Google sign-in.
         // Read from local.properties (gitignored): google.webClientId=...
+        buildConfigField("String", "TUYA_CLOUD_ACCESS_ID", "\"${tuyaCloud["access_id"] ?: ""}\"")
+        buildConfigField("String", "TUYA_CLOUD_ACCESS_SECRET", "\"${tuyaCloud["access_secret"] ?: ""}\"")
+        buildConfigField("String", "TUYA_CLOUD_REGION", "\"${tuyaCloud["region"] ?: "eu"}\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProps.getProperty("google.webClientId", "")}\"")
     }
 
