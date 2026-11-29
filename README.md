@@ -2,8 +2,9 @@
 
 Home-automation app similar to Tuya Smart Life. Controls Tuya WiFi devices (first target: a WiFi relay).
 
-**Status: 0.1.0 UI preview.** The Android app runs on an in-memory demo backend (`fake` flavor): sign-in, home and rooms,
-relay toggle, timers, add-device flow and settings all work, but nothing talks to real devices yet. The LAN protocol 3.3
+**Status: UI preview.** The Android app runs on an in-memory backend (`fake` flavor) and starts with **no devices, rooms or
+pairing candidates**; nothing talks to real devices yet. The Add tab lists real Bluetooth LE devices near the phone but
+cannot pair them (it says so). Sample data exists only as `FakeBackend.demo()` for tests. The LAN protocol 3.3
 client is implemented and unit-tested against a simulator, and is not wired into the app yet.
 
 ## Target hardware

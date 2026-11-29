@@ -60,6 +60,7 @@ enum class PairFailure(val message: String) {
     FIVE_GHZ("This network is 5 GHz; the device needs 2.4 GHz"),
     NOT_IN_PAIRING_MODE("The device is not in pairing mode"),
     TIMEOUT("Pairing timed out"),
+    NOT_SUPPORTED("Pairing is not available in this build yet: no Tuya backend is connected"),
 }
 
 sealed interface PairingEvent {

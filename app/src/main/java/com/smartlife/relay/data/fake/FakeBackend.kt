@@ -34,6 +34,11 @@ class FakeBackend(
     var latencyMs: Long = 150,
     /** When true every relay command fails with "Cloud unreachable". */
     var failCommands: Boolean = false,
+    seedDevices: List<Device> = emptyList(),
+    seedOn: Map<String, Boolean> = emptyMap(),
+    seedRooms: List<Room> = emptyList(),
+    /** Candidates [pair] will accept. Anything else (e.g. a real Bluetooth device) is refused. */
+    private val scriptedCandidates: List<PairCandidate> = emptyList(),
 ) : AuthRepository, HomeRepository, TimerRepository, PairingService, DeviceTransport {
 
     companion object {
@@ -41,6 +46,22 @@ class FakeBackend(
         const val DEMO_EMAIL = "demo@smartlife.test"
         const val DEMO_PASSWORD = "demo-password"
         const val HOME_ID = "home-1"
+
+        /** Sample data for tests and screenshots. The shipped app starts empty. */
+        fun demo(latencyMs: Long = 150) = FakeBackend(
+            latencyMs = latencyMs,
+            seedDevices = listOf(
+                Device("dev-relay", "WiFi relay", "r-living", "Switch", online = true),
+                Device("dev-lamp", "Desk lamp", "r-bed", "Switch", online = true),
+                Device("dev-garage", "Garage relay", null, "Switch", online = false),
+            ),
+            seedOn = mapOf("dev-relay" to false, "dev-lamp" to true, "dev-garage" to false),
+            seedRooms = listOf(Room("r-living", "Living room"), Room("r-bed", "Bedroom")),
+            scriptedCandidates = listOf(
+                PairCandidate("cand-1", "Smart Plug (Wi-Fi)", "Wi-Fi"),
+                PairCandidate("cand-2", "WiFi relay 2ch", "Wi-Fi"),
+            ),
+        )
     }
 
     // ---- auth ----
@@ -89,15 +110,9 @@ class FakeBackend(
     private fun <T> fail(msg: String): Result<T> = Result.failure(IllegalArgumentException(msg))
 
     // ---- homes and devices ----
-    private val rooms = listOf(Room("r-living", "Living room"), Room("r-bed", "Bedroom"))
-    private val devices = MutableStateFlow(
-        listOf(
-            Device("dev-relay", "WiFi relay", "r-living", "Switch", online = true),
-            Device("dev-lamp", "Desk lamp", "r-bed", "Switch", online = true),
-            Device("dev-garage", "Garage relay", null, "Switch", online = false),
-        ),
-    )
-    private val relayOn = mutableMapOf("dev-relay" to false, "dev-lamp" to true, "dev-garage" to false)
+    private val rooms = seedRooms
+    private val devices = MutableStateFlow(seedDevices)
+    private val relayOn = seedOn.toMutableMap()
 
     override fun homes(): Flow<List<Home>> = MutableStateFlow(listOf(Home(HOME_ID, "My Home", rooms)))
 
@@ -147,18 +162,20 @@ class FakeBackend(
 
     // ---- pairing ----
     override fun candidates(): Flow<PairCandidate> = flow {
-        delay(400)
-        emit(PairCandidate("cand-1", "Smart Plug (Wi-Fi)", "Wi-Fi"))
-        delay(600)
-        emit(PairCandidate("cand-2", "WiFi relay 2ch", "Wi-Fi"))
+        for (c in scriptedCandidates) { delay(400); emit(c) }
     }
 
-    /** Fake rules: password "wrong" is rejected, an SSID ending in "-5G" fails, candidate "cand-timeout" times out. */
+    /**
+     * Fake rules: only scripted candidates can be paired (real Bluetooth finds are refused, since nothing here can
+     * talk to a device); password "wrong" is rejected and an SSID ending in "-5G" fails.
+     */
     override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = flow {
+        if (scriptedCandidates.none { it.id == candidate.id }) {
+            emit(PairingEvent.Failed(PairFailure.NOT_SUPPORTED)); return@flow
+        }
         emit(PairingEvent.Progress("Connecting to device", 10))
         delay(300)
         when {
-            candidate.id == "cand-timeout" -> { delay(500); emit(PairingEvent.Failed(PairFailure.TIMEOUT)); return@flow }
             ssid.endsWith("-5G") -> { emit(PairingEvent.Failed(PairFailure.FIVE_GHZ)); return@flow }
             password == "wrong" -> { delay(300); emit(PairingEvent.Failed(PairFailure.WRONG_WIFI_PASSWORD)); return@flow }
         }

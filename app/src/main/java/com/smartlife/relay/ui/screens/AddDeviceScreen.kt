@@ -142,6 +142,7 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                     Button({ permission.launch(scanner.requiredPermissions()) }, Modifier.fillMaxWidth().testTag("scan"), enabled = !ui.scanning) {
                         Text(if (ui.scanning) "Scanning…" else "Scan")
                     }
+                    Text("This build lists Bluetooth devices near the phone. It cannot pair them yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ui.bleError?.let { Text("Bluetooth: $it", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("ble-error")) }
                     ui.candidates.forEach { cand ->
                         Card(Modifier.fillMaxWidth().clickable { vm.select(cand) }.testTag("candidate-${cand.id}"),

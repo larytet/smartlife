@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToLog
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.smartlife.relay.data.fake.FakeBackend
@@ -23,6 +24,7 @@ import com.smartlife.relay.data.google.GoogleAccount
 import com.smartlife.relay.data.google.GoogleSignIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -35,10 +37,22 @@ class AppFlowsTest {
     )
 
     @get:Rule(order = 1)
-    val rule = createAndroidComposeRule<MainActivity>()
+    val rule = createEmptyComposeRule()
 
-    private val container: AppContainer
-        get() = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SmartLifeApp).container
+    private val app: SmartLifeApp
+        get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SmartLifeApp
+    private val container: AppContainer get() = app.container
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    /** Starts the app on [backend]. The shipped app starts empty; most tests use the demo fixture. */
+    private fun launchWith(backend: FakeBackend) {
+        scenario?.close()
+        app.container = AppContainer(backend).also { it.backend.latencyMs = 50 }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitForIdle()
+    }
+
+    @After fun closeApp() { scenario?.close() }
 
     private class FakeGoogle(val result: Result<GoogleAccount>) : GoogleSignIn {
         override suspend fun signIn(context: Context) = result
@@ -46,17 +60,11 @@ class AppFlowsTest {
 
     private fun showSignInWith(google: GoogleSignIn?) {
         container.googleSignIn = google
-        rule.activityRule.scenario.recreate()   // the sign-in screen reads the provider when it is composed
+        scenario!!.recreate()   // the sign-in screen reads the provider when it is composed
         rule.waitForIdle()
     }
 
-    @Before fun resetBackend() {
-        container.googleSignIn = null
-        container.backend.latencyMs = 50
-        container.backend.failCommands = false
-        container.auth.logout()
-        rule.waitForIdle()
-    }
+    @Before fun startApp() = launchWith(FakeBackend.demo())
 
     private fun typeInto(tag: String, text: String) {
         rule.onNodeWithTag(tag).performTextClearance()
@@ -204,6 +212,32 @@ class AppFlowsTest {
         rule.onNodeWithTag("pair-start").performClick()
         waitForTag("pair-error", 10_000)
         rule.onNodeWithText("This network is 5 GHz; the device needs 2.4 GHz").assertIsDisplayed()
+    }
+
+    // ---- the shipped app has no seeded data ----
+    private fun signInOnly() {
+        typeInto("email", FakeBackend.DEMO_EMAIL)
+        typeInto("password", FakeBackend.DEMO_PASSWORD)
+        rule.onNodeWithTag("submit").performClick()
+        waitForTag("tab-add")
+    }
+
+    @Test fun emptyAppShowsNoDevicesAndNoRooms() {
+        launchWith(FakeBackend())
+        signInOnly()
+        waitForTag("empty")
+        rule.onAllNodes(hasTestTag("device-card-dev-relay")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("room-r-living")).assertCountEquals(0)
+    }
+
+    @Test fun emptyAppListsNoFakeWifiCandidates() {
+        launchWith(FakeBackend())
+        signInOnly()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        Thread.sleep(2_000)   // scripted candidates would have appeared within 1 s
+        rule.onAllNodes(hasTestTag("candidate-cand-1")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("candidate-cand-2")).assertCountEquals(0)
     }
 
     // ---- settings ----
