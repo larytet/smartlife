@@ -100,7 +100,7 @@ class ApPairingServiceTest {
 
     @Test fun `a Bluetooth find is refused without touching the cloud or the hotspot`() {
         val events = run(service(FakeCloud()), PairCandidate("AA:BB", "thing", "Bluetooth"))
-        assertEquals(listOf(PairingEvent.Failed(PairFailure.NOT_SUPPORTED)), events)
+        assertEquals(listOf(PairingEvent.Failed(PairFailure.NOT_A_SETUP_HOTSPOT)), events)
         assertTrue(log.isEmpty())
     }
 
@@ -160,5 +160,24 @@ class ApPairingServiceTest {
         val nets = listOf(WifiNetwork("Home", 2412, -40), WifiNetwork("SmartLife-AB12", 2437, -50), WifiNetwork("SL-CD34", 2462, -60), WifiNetwork("smartlife-ef56", 2412, -70))
         val s = ApPairingService(FakeCloud(), FakeHotspot(), FakeWifiScanner(nets), scanRounds = 1, scanDelayMs = 0)
         assertEquals(listOf("SmartLife-AB12", "SL-CD34", "smartlife-ef56"), s.candidates().toList().map { it.id })
+    }
+
+    @Test fun `a dual-band network is listed once and is not marked 5 GHz only`() {
+        val scanned = listOf(WifiNetwork("Home", 5180, -30), WifiNetwork("Home", 2447, -55), WifiNetwork("Neighbour", 2412, -70))
+        assertEquals(listOf(NetworkChoice("Home", -30, false), NetworkChoice("Neighbour", -70, false)), networkChoices(scanned))
+    }
+
+    @Test fun `a 5 GHz only network is still listed but flagged`() {
+        assertEquals(listOf(NetworkChoice("OnlyFive", -40, true)), networkChoices(listOf(WifiNetwork("OnlyFive", 5745, -40))))
+    }
+
+    @Test fun `setup hotspots, including the one being paired, and blank names are left out`() {
+        val scanned = listOf(WifiNetwork("SmartLife-AB12", 2437, -40), WifiNetwork("SL-CD34", 2437, -45), WifiNetwork("", 2437, -40), WifiNetwork("Ok", 2462, -80))
+        assertEquals(listOf("Ok"), networkChoices(scanned).map { it.ssid })
+    }
+
+    @Test fun `networks are sorted strongest first with the strongest signal per name`() {
+        val scanned = listOf(WifiNetwork("A", 2412, -80), WifiNetwork("A", 2462, -50), WifiNetwork("B", 2437, -60))
+        assertEquals(listOf("A" to -50, "B" to -60), networkChoices(scanned).map { it.ssid to it.level })
     }
 }

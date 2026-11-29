@@ -15,6 +15,20 @@ import kotlinx.coroutines.flow.flow
 /** True for the open hotspot a Tuya device broadcasts in AP mode (slow-blinking light). */
 fun isSetupHotspot(ssid: String): Boolean = ssid.startsWith("SmartLife-", ignoreCase = true) || ssid.startsWith("SL-", ignoreCase = true)
 
+/** One entry of the home-network drop-down. [only5Ghz] means the router offers this name on 5 GHz only. */
+data class NetworkChoice(val ssid: String, val level: Int, val only5Ghz: Boolean)
+
+/**
+ * Everything the phone can see except setup hotspots (those are devices, not networks, and include the one being
+ * paired), strongest first. A router that broadcasts one name on both bands is scanned as several entries, so they are
+ * merged by name: it counts as 5 GHz only just when no 2.4 GHz entry exists, since a device can only join 2.4 GHz.
+ */
+fun networkChoices(all: List<WifiNetwork>): List<NetworkChoice> =
+    all.filter { it.ssid.isNotBlank() && !isSetupHotspot(it.ssid) }
+        .groupBy { it.ssid }
+        .map { (ssid, same) -> NetworkChoice(ssid, same.maxOf { it.level }, only5Ghz = same.none { it.is24Ghz }) }
+        .sortedByDescending { it.level }
+
 /**
  * Pairs a device by AP mode, with no Tuya app (protocols/EARU/ap-mode.md): get a pairing token from the cloud while
  * still online, join the device's hotspot, hand it the Wi-Fi details, rejoin the home network, then wait until the
@@ -28,7 +42,7 @@ class ApPairingService(
     private val registrationWaitMs: Long = 120_000,
     private val pollMs: Long = 5_000,
     private val settleMs: Long = 3_000,
-    private val scanRounds: Int = 4,
+    private val scanRounds: Int = 12,
     private val scanDelayMs: Long = 2_500,
 ) : PairingService {
 
@@ -43,7 +57,7 @@ class ApPairingService(
 
     override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = flow {
         if (!isSetupHotspot(candidate.id)) {
-            emit(PairingEvent.Failed(PairFailure.NOT_SUPPORTED))   // e.g. a Bluetooth find: only the AP route is implemented
+            emit(PairingEvent.Failed(PairFailure.NOT_A_SETUP_HOTSPOT))   // e.g. a Bluetooth find: only the AP route is implemented
             return@flow
         }
         var connection: HotspotConnection? = null

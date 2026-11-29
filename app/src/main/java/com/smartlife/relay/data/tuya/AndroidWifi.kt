@@ -116,7 +116,8 @@ class AndroidWifiScanner(context: Context) : WifiScanner {
         return try {
             @Suppress("DEPRECATION")
             val results = wifi.scanResults.mapNotNull { r -> r.SSID?.takeIf { it.isNotBlank() }?.let { WifiNetwork(it, r.frequency, r.level) } }
-            Result.success(results.groupBy { it.ssid }.map { (_, same) -> same.maxBy { it.level } }.sortedByDescending { it.level })
+            // one entry per name AND band, so a dual-band network keeps its 2.4 GHz entry
+            Result.success(results.groupBy { it.ssid to it.is24Ghz }.map { (_, same) -> same.maxBy { it.level } }.sortedByDescending { it.level })
         } catch (e: SecurityException) {
             Result.failure(e)
         }

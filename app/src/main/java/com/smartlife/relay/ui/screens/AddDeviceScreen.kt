@@ -19,6 +19,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,12 +52,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartlife.relay.AppContainer
 import com.smartlife.relay.data.ble.BleScanner
-import com.smartlife.relay.data.tuya.isSetupHotspot
+import com.smartlife.relay.data.tuya.NetworkChoice
+import com.smartlife.relay.data.tuya.networkChoices
 import com.smartlife.relay.data.tuya.wifiPermission
 import com.smartlife.relay.domain.PairCandidate
 import com.smartlife.relay.domain.PairingEvent
 import com.smartlife.relay.domain.PairingService
-import com.smartlife.relay.domain.WifiNetwork
 import com.smartlife.relay.domain.WifiScanner
 import com.smartlife.relay.ui.vmFactory
 import kotlinx.coroutines.Job
@@ -73,7 +77,7 @@ class PairViewModel(
         val scanning: Boolean = false,
         val bleError: String? = null,
         val selected: PairCandidate? = null,
-        val networks: List<WifiNetwork> = emptyList(),
+        val networks: List<NetworkChoice> = emptyList(),
         val loadingNetworks: Boolean = false,
         val networksError: String? = null,
         val step: String? = null,
@@ -106,13 +110,13 @@ class PairViewModel(
         if (c != null) loadNetworks()
     }
 
-    /** Lists nearby 2.4 GHz networks (the only kind a device can join), excluding other devices' setup hotspots. */
+    /** Lists the Wi-Fi networks for the drop-down: everything except setup hotspots (see [networkChoices]). */
     fun loadNetworks() {
         viewModelScope.launch {
             _ui.update { it.copy(loadingNetworks = true, networksError = null) }
             wifi.scan().fold(
                 onSuccess = { list ->
-                    _ui.update { it.copy(loadingNetworks = false, networks = list.filter { n -> n.is24Ghz && !isSetupHotspot(n.ssid) }) }
+                    _ui.update { it.copy(loadingNetworks = false, networks = networkChoices(list)) }
                 },
                 onFailure = { e -> _ui.update { it.copy(loadingNetworks = false, networksError = e.message ?: "Could not list Wi-Fi networks") } },
             )
@@ -179,27 +183,19 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                 }
                 ui.selected != null -> {
                     Text("Wi-Fi for ${ui.selected!!.name}", style = MaterialTheme.typography.titleMedium)
-                    Text("Pick your home network. Devices can only join 2.4 GHz networks.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Choose your home network from the list, or type its name. Devices can only join 2.4 GHz networks.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when {
-                        ui.loadingNetworks -> Text("Looking for networks…", modifier = Modifier.testTag("networks-loading"))
+                        ui.loadingNetworks -> Text("Looking for networks…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("networks-loading"))
                         ui.networksError != null -> Text(ui.networksError.orEmpty(), color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("networks-error"))
-                        ui.networks.isEmpty() -> Text("No 2.4 GHz networks found. Type the name below.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("networks-empty"))
+                        ui.networks.isEmpty() -> Text("No networks found. Type the name below.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("networks-empty"))
                     }
-                    ui.networks.forEach { n ->
-                        Card(
-                            Modifier.fillMaxWidth().clickable { ssid = n.ssid }.testTag("network-${n.ssid}"),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (ssid == n.ssid) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            ),
-                        ) {
-                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(n.ssid)
-                                Text("${n.level} dBm", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                    NetworkDropdown(ssid, { ssid = it }, ui.networks)
+                    ui.networks.firstOrNull { it.ssid == ssid && it.only5Ghz }?.let {
+                        Text("\"${it.ssid}\" looks like a 5 GHz-only network. The device can only join 2.4 GHz, so pairing will probably fail.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("only-5ghz-warning"))
                     }
                     TextButton(vm::loadNetworks, enabled = !ui.loadingNetworks, modifier = Modifier.testTag("networks-rescan")) { Text("Rescan networks") }
-                    OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ssid"))
                     OutlinedTextField(password, { password = it }, label = { Text("Wi-Fi password") }, singleLine = true,
                         visualTransformation = if (showWifiPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
@@ -245,12 +241,29 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                         )
                     }
                     ui.bleError?.let { Text("Bluetooth: $it", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("ble-error")) }
-                    ui.candidates.forEach { cand ->
+                    val pairable = ui.candidates.filterNot { it.via.startsWith("Bluetooth") }
+                    val bluetooth = ui.candidates.filter { it.via.startsWith("Bluetooth") }
+                    if (ui.scanning && pairable.isEmpty()) {
+                        Text("Looking for the device's SmartLife-XXXX hotspot… If it does not appear within about 30 seconds, hold the device's " +
+                            "button until the light blinks slowly (once every 3 seconds), and check that location is switched on for Wi-Fi scanning.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("no-hotspot-hint"))
+                    }
+                    pairable.forEach { cand ->
                         Card(Modifier.fillMaxWidth().clickable { vm.select(cand) }.testTag("candidate-${cand.id}"),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(cand.name, style = MaterialTheme.typography.titleMedium)
                                 Text(cand.via, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (bluetooth.isNotEmpty()) {
+                        Text("Bluetooth devices nearby (information only: these cannot be set up from here)",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        bluetooth.forEach { cand ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("ble-${cand.id}"), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(cand.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(cand.via.removePrefix("Bluetooth · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -275,5 +288,32 @@ private fun PermissionNotice(message: String, tag: String) {
             },
             Modifier.fillMaxWidth().testTag("open-settings"),
         ) { Text("Open app settings") }
+    }
+}
+
+/** A text field with a drop-down of the networks seen: pick one, or type a name (hidden networks do not show up in scans). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NetworkDropdown(ssid: String, onChange: (String) -> Unit, networks: List<NetworkChoice>) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = ssid,
+            onValueChange = { onChange(it); expanded = true },
+            label = { Text("Network name (SSID)") },
+            singleLine = true,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor().testTag("ssid"),
+        )
+        ExposedDropdownMenu(expanded = expanded && networks.isNotEmpty(), onDismissRequest = { expanded = false }) {
+            networks.forEach { n ->
+                DropdownMenuItem(
+                    text = { Text(n.ssid + if (n.only5Ghz) "  \u00b7 5 GHz only" else "") },
+                    trailingIcon = { Text("${n.level} dBm", style = MaterialTheme.typography.bodySmall) },
+                    onClick = { onChange(n.ssid); expanded = false },
+                    modifier = Modifier.testTag("network-${n.ssid}"),
+                )
+            }
+        }
     }
 }

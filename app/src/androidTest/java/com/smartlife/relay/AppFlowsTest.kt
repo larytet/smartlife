@@ -297,6 +297,23 @@ class AppFlowsTest {
         override fun scan() = emptyFlow<PairCandidate>()
     }
 
+    private class FoundBleScanner(ctx: Context) : BleScanner(ctx) {
+        override fun requiredPermissions(): Array<String> = emptyArray()
+        override fun hasPermission() = true
+        override fun canConnect() = true
+        override fun scan() = kotlinx.coroutines.flow.flowOf(PairCandidate("AA:BB:CC:DD:EE:FF", "TUYA_", "Bluetooth \u00b7 -60 dBm"))
+    }
+
+    @Test fun aBluetoothFindIsInformationOnlyAndCannotBeSelected() {
+        signInDemo()
+        container.bleScanner = FoundBleScanner(InstrumentationRegistry.getInstrumentation().targetContext)
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("ble-AA:BB:CC:DD:EE:FF")
+        rule.onAllNodes(hasTestTag("candidate-AA:BB:CC:DD:EE:FF")).assertCountEquals(0)   // not offered as something to pair
+        waitForTag("candidate-cand-1")                                                      // Wi-Fi hotspots still are
+    }
+
     private fun openAddTabWith(scanner: BleScanner) {
         signInDemo()
         container.bleScanner = scanner
@@ -354,19 +371,41 @@ class AppFlowsTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("device-name") and hasText("Boiler")).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Test fun wifiNetworksCanBePickedFromTheList() {
-        launchWith(FakeBackend.demo(), FakeWifiScanner(listOf(
-            WifiNetwork("HomeNet", 2437, -40), WifiNetwork("HomeNet5G", 5180, -35), WifiNetwork("SmartLife-AB12", 2437, -50))))
+    private fun openNetworkDropdown(scanner: WifiScanner) {
+        launchWith(FakeBackend.demo(), scanner)
         signInDemo()
         rule.onNodeWithTag("tab-add").performClick()
         rule.onNodeWithTag("scan").performClick()
         waitForTag("candidate-cand-1")
         rule.onNodeWithTag("candidate-cand-1").performClick()
+        waitForTag("ssid")
+        rule.onNodeWithTag("ssid").performClick()           // tapping the field opens the drop-down
+    }
+
+    @Test fun wifiNetworksCanBePickedFromTheDropDown() {
+        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 2437, -40), WifiNetwork("Office", 2412, -55), WifiNetwork("SmartLife-AB12", 2437, -50))))
         waitForTag("network-HomeNet")
-        rule.onAllNodes(hasTestTag("network-HomeNet5G")).assertCountEquals(0)         // 5 GHz cannot be joined by the device
-        rule.onAllNodes(hasTestTag("network-SmartLife-AB12")).assertCountEquals(0)    // another device's hotspot is not a home network
+        waitForTag("network-Office")
+        rule.onAllNodes(hasTestTag("network-SmartLife-AB12")).assertCountEquals(0)    // a Tuya setup hotspot is not a home network
         rule.onNodeWithTag("network-HomeNet").performClick()
         rule.onNodeWithTag("ssid").assertTextContains("HomeNet")
+    }
+
+    @Test fun aFiveGhzOnlyNetworkIsListedButFlagged() {
+        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet5G", 5180, -35))))
+        waitForTag("network-HomeNet5G")
+        rule.onNodeWithText("HomeNet5G", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("5 GHz only", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("network-HomeNet5G").performClick()
+        waitForTag("only-5ghz-warning")
+    }
+
+    @Test fun aDualBandNetworkIsListedOnceAndNotFlagged() {
+        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 5180, -30), WifiNetwork("HomeNet", 2447, -60))))
+        waitForTag("network-HomeNet")
+        rule.onAllNodes(hasText("5 GHz only", substring = true)).assertCountEquals(0)
+        rule.onNodeWithTag("network-HomeNet").performClick()
+        rule.onAllNodes(hasTestTag("only-5ghz-warning")).assertCountEquals(0)
     }
 
     @Test fun withoutAnyNetworksTheNameCanStillBeTyped() {
