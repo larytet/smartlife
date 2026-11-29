@@ -91,7 +91,32 @@ name, the app never decrypts it: the cloud has already derived the key the modul
 captured first request to a frame with a valid CRC. The firmware notes in `EARU/tuya-ble.md` section 6.3 describe
 `key_11 = MD5(auth_key || BLE_ID || IV)`; the cloud evaluates that, the phone never sees `auth_key`.) The older call
 `thing.m.device.blu.preactive` (returns `key11`, `localKey`, `devId`) belongs to the beacon flow and was not used here.
-Where `uuid` and `encryptValue` come from in the advertisement: **UNKNOWN** (section 2.8).
+The `uuid` comes from the module's advertisement (section 2.2.1). `encryptValue` (only for the optional bound check) is not derived yet (section 2.8).
+
+### 2.2.1 The advertisement and the `uuid` (OBSERVED; layout confirmed by Tuya's device firmware, `tuya/agentic-kit`, `tuya_ble_prov.c`)
+
+The module advertises two packets. The `uuid` the cloud calls and the pair request need is the module's **BLE ID**, sent encrypted:
+
+| Packet | Field | Bytes |
+|---|---|---|
+| Advertising data | service data, UUID `0xFD50` | 4 bytes `43 04 00 10` (frame control, `00`, length 16) then the 16-character **product key** (`key7mapd9sdpyyf9` here): 20 bytes in all |
+| Scan response | manufacturer data, company `0x07D0` | encryption mode `00`, ability `00 04`, flags `28`, then the **16-byte encrypted BLE ID**; then the local name `TUYA_` |
+
+```
+key = iv = MD5( the 20 bytes of service data )
+BLE ID = AES-128-CBC-decrypt( key, iv, the 16 encrypted bytes )          = the 16-character uuid, in ASCII
+flags bit 0 set  ->  the ID was a 20-character uuid packed into 15 bytes (six bits a character, 0-9 a-z A-Z, then 0xFF)
+```
+
+Checked on the real module (the decryption gives its uuid, which the cloud accepted) and implemented in
+`uuid_from_advertisement` of `tools/tuya_ble_session.py`. Example with dummy values:
+
+| | |
+|---|---|
+| service data | `430400106b6579376d6170643973647079796639` |
+| key = iv | `23274d0139ac50fc50d0130d04982168` |
+| manufacturer data (without company id) | `00000428edd65aae87e0b23a95afa5363013201c` |
+| uuid | `0123456789abcdef` |
 
 ### 2.3 GATT (OBSERVED; matches `EARU/tuya-ble.md` section 1)
 
@@ -226,10 +251,9 @@ GATT notification (84 bytes): `0051200c909192939495969798999a9b9c9d9e9fcbb925de7
 
 ### 2.8 Not known yet
 
-- **How the `uuid` and `encryptValue` are made from the advertisement.** The scan response is `ff d0 07 | 00 00 04 28 | <16 device-specific bytes>`
-  (company `0x07D0`); the SDK reports `uuid` = a 16-character string and sends a 16-byte `encryptValue`. Neither AES-CBC nor
-  ECB under MD5 or SHA-256 of the product key, with IV zero or key, reproduced them from those 16 bytes. A
-  caller that already knows the `uuid` (for example from an earlier pairing) does not need this.
+- **How `encryptValue` is made** (the argument of the optional `bind.status.get.batch` check; the SDK sent a 16-byte value). AES under
+  MD5 of the product key, of the service data, of the uuid or of the MAC did not reproduce it. The pairing does not need it: the
+  module's own reply says whether it is bound (`[5]` of the device-info data).
 - Mode `0x0F` messages (about a dozen, module to phone, after the module joined Wi-Fi) were not decoded; key unknown.
 - What the pair request's three `01` flags, `0x801C` and `0x0022` mean.
 - Whether `auth.key.get` needs the `mac`; the SDK sent it empty.

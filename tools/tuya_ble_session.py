@@ -120,6 +120,32 @@ def key12(key11: bytes, pair_rand: bytes) -> bytes:
     return hashlib.md5(key11 + pair_rand).digest()
 
 
+# --- the advertisement ---------------------------------------------------------------------------------------------------
+
+_B36 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def _decompress_id(raw: bytes) -> str:
+    """Inverse of the firmware's ble_id_compress: 15 bytes hold twenty 6-bit characters (0-9, a-z, A-Z)."""
+    out = []
+    for i in range(5):
+        a, b, c = raw[i * 3:i * 3 + 3]
+        out += [a >> 2, ((a & 3) << 4) | (b >> 4), ((b & 15) << 2) | (c >> 6), c & 63]
+    return "".join(_B36[v] for v in out)
+
+
+def uuid_from_advertisement(service_data: bytes, manufacturer_data: bytes) -> str:
+    """The module's `uuid` (its BLE ID) from what it advertises.
+
+    service_data       the 0xFD50 service data: 4 bytes (frame control, 00, length) + the 16-character product key
+    manufacturer_data  the company 0x07D0 data without the company id: encryption mode (1), ability (2), flags (1), then the
+                       16-byte encrypted ID. Key and IV are both MD5(service_data); flags bit 0 means a compressed 20-character ID.
+    """
+    key = hashlib.md5(service_data).digest()
+    plain = _cbc(key, key, manufacturer_data[4:20], decrypt=True)
+    return _decompress_id(plain[:15]) if manufacturer_data[3] & 1 else plain.rstrip(b"\0").decode()
+
+
 # --- the three requests -------------------------------------------------------------------------------------------------
 
 def pair_data(uuid: str) -> bytes:

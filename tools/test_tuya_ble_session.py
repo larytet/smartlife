@@ -1,7 +1,7 @@
 import hashlib
 import unittest
 
-from tuya_ble_session import (CMD_DEVICE_INFO, CMD_PAIR, CMD_WIFI, Reassembler, Session, chunks, crc16, frame, key12, pair_data, seal,
+from tuya_ble_session import (_B36, uuid_from_advertisement, _cbc, CMD_DEVICE_INFO, CMD_PAIR, CMD_WIFI, Reassembler, Session, chunks, crc16, frame, key12, pair_data, seal,
                               unseal, varint, wifi_data)
 
 KEY11 = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
@@ -49,6 +49,26 @@ class SessionTest(unittest.TestCase):
         self.assertEqual((3, CMD_WIFI, True), (sn, cmd, ok))
         self.assertEqual(b"\x00\x00\x00\x01", data[:4])
         self.assertEqual(wifi_data("HomeNet", "secret pass", "WEabcdefghijkl", REGION), data)
+
+
+class AdvertisementTest(unittest.TestCase):
+    SERVICE = bytes.fromhex("43040010") + b"key7mapd9sdpyyf9"
+
+    def test_plain_uuid(self):
+        key = hashlib.md5(self.SERVICE).digest()
+        mfg = bytes.fromhex("00000428") + _cbc(key, key, b"0123456789abcdef", decrypt=False)   # flags 0x28: not compressed
+        self.assertEqual("0123456789abcdef", uuid_from_advertisement(self.SERVICE, mfg))
+
+    def test_compressed_uuid(self):
+        ident = "abcXYZ0189mnopqrstuV"
+        raw = bytearray()
+        for i in range(5):
+            t = [_B36.index(ch) for ch in ident[i * 4:i * 4 + 4]]
+            raw += bytes([(t[0] & 63) << 2 | (t[1] >> 4) & 3, (t[1] & 15) << 4 | (t[2] >> 2) & 15, (t[2] & 3) << 6 | (t[3] & 63)])
+        raw.append(0xFF)
+        key = hashlib.md5(self.SERVICE).digest()
+        mfg = bytes.fromhex("00000429") + _cbc(key, key, bytes(raw), decrypt=False)          # flags bit 0 set
+        self.assertEqual(ident, uuid_from_advertisement(self.SERVICE, mfg))
 
 
 if __name__ == "__main__":
