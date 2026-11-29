@@ -3,3 +3,14 @@ doc/
 *.secret
 __pycache__/
 .venv/
+tuya.toml
+local.properties
+keystore.properties
+*.keystore
+*.jks
+build/
+.gradle/
+.idea/
+*.iml
+captures/
+.emulator.log

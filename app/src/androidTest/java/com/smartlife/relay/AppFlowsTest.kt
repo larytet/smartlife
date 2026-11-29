@@ -1,0 +1,217 @@
+package com.smartlife.relay
+
+import android.Manifest
+import android.content.Context
+import android.os.Build
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToLog
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import com.smartlife.relay.data.fake.FakeBackend
+import com.smartlife.relay.data.google.GoogleAccount
+import com.smartlife.relay.data.google.GoogleSignIn
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** L2 UI tests (UI1-UI5): the real screens running on the in-memory fake backend. */
+class AppFlowsTest {
+    @get:Rule(order = 0)
+    val grant: GrantPermissionRule = GrantPermissionRule.grant(
+        *if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+    )
+
+    @get:Rule(order = 1)
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val container: AppContainer
+        get() = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SmartLifeApp).container
+
+    private class FakeGoogle(val result: Result<GoogleAccount>) : GoogleSignIn {
+        override suspend fun signIn(context: Context) = result
+    }
+
+    private fun showSignInWith(google: GoogleSignIn?) {
+        container.googleSignIn = google
+        rule.activityRule.scenario.recreate()   // the sign-in screen reads the provider when it is composed
+        rule.waitForIdle()
+    }
+
+    @Before fun resetBackend() {
+        container.googleSignIn = null
+        container.backend.latencyMs = 50
+        container.backend.failCommands = false
+        container.auth.logout()
+        rule.waitForIdle()
+    }
+
+    private fun typeInto(tag: String, text: String) {
+        rule.onNodeWithTag(tag).performTextClearance()
+        rule.onNodeWithTag(tag).performTextInput(text)
+    }
+
+    private fun signInDemo() {
+        typeInto("email", FakeBackend.DEMO_EMAIL)
+        typeInto("password", FakeBackend.DEMO_PASSWORD)
+        rule.onNodeWithTag("submit").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("device-card-dev-relay")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun waitForTag(tag: String, timeout: Long = 5_000) {
+        try {
+            rule.waitUntil(timeout) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            rule.onRoot().printToLog("UIDUMP:$tag")   // shows what was on screen when the wait timed out
+            throw e
+        }
+    }
+
+    // ---- UI1: sign in / sign up ----
+    @Test fun signInWithWrongPasswordShowsError() {
+        typeInto("email", FakeBackend.DEMO_EMAIL); typeInto("password", "not-the-password")
+        rule.onNodeWithTag("submit").performClick()
+        waitForTag("error")
+        rule.onNodeWithTag("error").assertIsDisplayed()
+    }
+
+    @Test fun signInWithDemoAccountShowsHome() {
+        signInDemo()
+        rule.onNodeWithText("My Home").assertIsDisplayed()
+    }
+
+    @Test fun signUpRejectsWrongCodeThenAcceptsRightOne() {
+        rule.onNodeWithTag("toggleMode").performClick()
+        typeInto("email", "new.user@example.com"); typeInto("password", "long-enough-pw"); typeInto("code", "000000")
+        rule.onNodeWithTag("submit").performClick()
+        waitForTag("error")
+        typeInto("code", FakeBackend.VERIFICATION_CODE)
+        rule.onNodeWithTag("submit").performClick()
+        waitForTag("device-card-dev-relay")
+    }
+
+    // ---- Google sign-in ----
+    @Test fun googleButtonIsHiddenWhenNotConfigured() {
+        rule.onAllNodes(hasTestTag("google")).assertCountEquals(0)
+    }
+
+    @Test fun googleSignInSucceedsAndShowsHome() {
+        showSignInWith(FakeGoogle(Result.success(GoogleAccount("id-token", "me@gmail.com", "Me"))))
+        rule.onNodeWithTag("google").performClick()
+        waitForTag("device-card-dev-relay")
+        rule.onNodeWithTag("tab-settings").performClick()
+        rule.onNodeWithText("Account: me@gmail.com").assertIsDisplayed()
+    }
+
+    @Test fun googleSignInFailureShowsTheMessage() {
+        showSignInWith(FakeGoogle(Result.failure(IllegalStateException("No Google account is available on this device"))))
+        rule.onNodeWithTag("google").performClick()
+        waitForTag("error")
+        rule.onNodeWithText("No Google account is available on this device").assertIsDisplayed()
+    }
+
+    // ---- UI2/UI3: device list and toggle ----
+    @Test fun offlineDeviceCannotBeToggled() {
+        signInDemo()
+        rule.onNodeWithTag("toggle-dev-garage").assertIsNotEnabled()
+        rule.onNodeWithTag("device-card-dev-garage").assertIsDisplayed()
+    }
+
+    @Test fun roomFilterShowsOnlyThatRoom() {
+        signInDemo()
+        rule.onNodeWithTag("room-r-bed").performClick()
+        waitForTag("device-card-dev-lamp")
+        rule.onAllNodes(hasTestTag("device-card-dev-relay")).assertCountEquals(0)
+    }
+
+    @Test fun toggleSwitchesTheRelayAndConfirms() {
+        signInDemo()
+        val before = runBlocking { container.devices.state("dev-relay").first().on }
+        rule.onNodeWithTag("toggle-dev-relay").performClick()
+        rule.waitUntil(5_000) {
+            runBlocking { container.devices.state("dev-relay").first().let { it.on != before && !it.pending } }
+        }
+    }
+
+    @Test fun failedCommandShowsErrorOnTheCard() {
+        signInDemo()
+        container.backend.failCommands = true
+        rule.onNodeWithTag("toggle-dev-lamp").performClick()
+        // The card is a merged semantics node, so its error line is matched by text rather than by its inner tag.
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Cloud unreachable")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("device-card-dev-lamp").assertIsDisplayed()
+    }
+
+    // ---- UI4: timers ----
+    @Test fun addAndDeleteACountdownTimer() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("open-timers").performClick()
+        rule.onNodeWithTag("add-timer").performClick()
+        typeInto("minutes", "5")
+        rule.onNodeWithTag("save-timer").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Turn on in 5 min 0 s")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Turn on in 5 min 0 s").assertIsDisplayed()
+        val id = runBlocking { container.timers.timers("dev-relay").first().first().id }
+        rule.onNodeWithTag("timer-delete-$id").performClick()
+        waitForTag("no-timers")
+    }
+
+    @Test fun weeklyTimerWithNoWeekdayIsRejected() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("open-timers").performClick()
+        rule.onNodeWithTag("add-timer").performClick()
+        rule.onNodeWithTag("kind-WEEKLY").performClick()
+        (0..4).forEach { rule.onNodeWithTag("day-$it").performClick() }   // the dialog defaults to Mon-Fri; switch them all off
+        rule.onNodeWithTag("save-timer").performClick()
+        waitForTag("timer-error")
+    }
+
+    // ---- UI5: pairing ----
+    @Test fun pairingFlowAddsADevice() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        typeInto("ssid", "HomeWifi"); typeInto("wifi-password", "correct horse")
+        rule.onNodeWithTag("pair-start").performClick()
+        waitForTag("pair-done", 10_000)
+        rule.onNodeWithTag("pair-finish").performClick()
+        waitForTag("device-card-dev-cand-1")
+    }
+
+    @Test fun pairingOn5GhzNetworkShowsSpecificError() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-2")
+        rule.onNodeWithTag("candidate-cand-2").performClick()
+        typeInto("ssid", "HomeWifi-5G"); typeInto("wifi-password", "whatever")
+        rule.onNodeWithTag("pair-start").performClick()
+        waitForTag("pair-error", 10_000)
+        rule.onNodeWithText("This network is 5 GHz; the device needs 2.4 GHz").assertIsDisplayed()
+    }
+
+    // ---- settings ----
+    @Test fun settingsShowsAccountAndSignsOut() {
+        signInDemo()
+        rule.onNodeWithTag("tab-settings").performClick()
+        rule.onNodeWithTag("account").assertIsDisplayed()
+        rule.onNodeWithTag("sign-out").performClick()
+        waitForTag("email")
+    }
+}
