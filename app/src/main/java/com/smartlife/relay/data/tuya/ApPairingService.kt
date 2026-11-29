@@ -78,7 +78,9 @@ class ApPairingService(
             }
 
             emit(PairingEvent.Progress("Sending the Wi-Fi details", 60))
+            android.util.Log.d("SmartLifePair", "sending config to ${device.address}, firmware ${device.version}")
             if (!provisioner.sendConfig(device, ssid, password, token).accepted) {
+                android.util.Log.d("SmartLifePair", "config not accepted")
                 emit(PairingEvent.Failed(PairFailure.SETUP_REJECTED))
                 return@flow
             }
@@ -109,6 +111,7 @@ class ApPairingService(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProvisionException) {
+            android.util.Log.d("SmartLifePair", "failed: ${e.failure} - ${e.message}")
             emit(PairingEvent.Failed(e.failure))
         } catch (e: CloudException) {
             emit(PairingEvent.Failed(PairFailure.CLOUD_ERROR))

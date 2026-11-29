@@ -91,6 +91,7 @@ class ApProvisioner(
                 val tls = try {
                     acceptPskTls(socket)
                 } catch (e: Exception) {
+                    android.util.Log.d("SmartLifePair", "TLS handshake failed: ${e.javaClass.simpleName}: ${e.message}")
                     throw ProvisionException(PairFailure.UNSUPPORTED_FIRMWARE, "TLS handshake with the device failed: ${e.message}", e)
                 }
                 try {
@@ -118,15 +119,18 @@ class ApProvisioner(
                 throw ProvisionException(PairFailure.TIMEOUT, "The device did not answer the Wi-Fi details", e)
             } catch (e: IOException) {
                 if (frames.isNotEmpty()) break
+                android.util.Log.d("SmartLifePair", "connection ended before any answer: ${e.javaClass.simpleName}: ${e.message}")
                 throw ProvisionException(PairFailure.SETUP_REJECTED, "The device closed the connection without answering", e)
             }
             val parsed = V35Frame.parse(frame)
             val payload = V35Frame.decodeDevicePayload(parsed.plaintext)
+            android.util.Log.d("SmartLifePair", "device frame type=0x${parsed.type.toString(16)} code=${payload.code} ${payload.json?.let(V35Frame::redact).orEmpty()}")
             frames += ModuleFrame(parsed.type, payload.code, payload.json)
             if (parsed.type == V35Frame.TYPE_AP_CONFIG) break
             deadline = minOf(deadline, System.currentTimeMillis() + 6_000)   // status frames: wait a little for the answer
         }
         // 0x14 with code 0 is the direct answer; 0x1e frames are network-config status reports.
+        android.util.Log.d("SmartLifePair", "frames=${frames.size} types=${frames.map { "0x" + it.type.toString(16) + "/" + it.code }}")
         val accepted = frames.any { it.type == V35Frame.TYPE_AP_CONFIG && it.code == 0 } || (frames.isNotEmpty() && frames.all { it.code == 0 })
         return ProvisionOutcome(accepted, frames)
     }

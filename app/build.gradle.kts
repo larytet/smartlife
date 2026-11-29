@@ -76,6 +76,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isReturnDefaultValues = true }   // android.util.Log is a no-op in JVM tests
     buildFeatures {
         compose = true
         buildConfig = true
