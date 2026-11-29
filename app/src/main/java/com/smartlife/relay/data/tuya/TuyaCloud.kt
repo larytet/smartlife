@@ -42,6 +42,8 @@ data class CloudDevice(
     val switchOn: Boolean?,
     /** Key for the local-network protocol. Secret: only used to build a share code, never logged or displayed. */
     val localKey: String? = null,
+    /** When the device last registered (epoch seconds). It changes whenever a device is set up again. */
+    val activeTime: Long? = null,
 )
 
 /** A schedule held in the cloud (for example one set in the Smart Life app). [loops] is 7 digits starting on Sunday. */
@@ -190,6 +192,7 @@ class TuyaCloudClient(
                 uid = d.str("uid"),
                 switchOn = (d["status"] as? JsonArray)?.let(::switchFrom)?.second,
                 localKey = d.str("local_key"),
+                activeTime = d["active_time"]?.jsonPrimitive?.longOrNull,
             )
         }
     }

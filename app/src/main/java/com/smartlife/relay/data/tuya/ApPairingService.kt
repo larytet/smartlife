@@ -119,8 +119,8 @@ class ApPairingService(
 
     /**
      * A device that was already in the account keeps its id when it is set up again, so "not seen before" would never
-     * match. It counts as registered again when it got a new local key (a reset issues one) or came back online.
+     * match. It counts as registered again when its activation time moved, it got a new local key, or it came back online.
      */
     private fun isFresh(now: CloudDevice, earlier: CloudDevice?): Boolean =
-        earlier == null || (now.localKey != null && now.localKey != earlier.localKey) || (now.online && !earlier.online)
+        earlier == null || (now.activeTime != null && now.activeTime != earlier.activeTime) || (now.localKey != null && now.localKey != earlier.localKey) || (now.online && !earlier.online)
 }

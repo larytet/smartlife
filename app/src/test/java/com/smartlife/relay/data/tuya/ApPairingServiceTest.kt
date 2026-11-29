@@ -157,6 +157,12 @@ class ApPairingServiceTest {
         assertEquals("old", (events.last() as PairingEvent.Done).device.id)
     }
 
+    @Test fun `setting up a device again is recognised by its new activation time`() {
+        val cloud = FakeCloud(devicesAfterPairing = listOf(CloudDevice("old", "uu456", "Old", "kg", true, null, "u", null, activeTime = 1_700_000_100)))
+        val events = run(service(cloud, prov = FakeProvisioner(onSend = { cloud.paired = true }), waitMs = 2_000))
+        assertEquals("old", (events.last() as PairingEvent.Done).device.id)
+    }
+
     @Test fun `cancelling while joined releases the hotspot`() {
         val cloud = FakeCloud()
         runBlocking { service(cloud, prov = FakeProvisioner(onSend = { cloud.paired = true })).pair(hotspotCandidate, "h", "p").first { it is PairingEvent.Progress && it.percent >= 45 } }
