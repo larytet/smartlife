@@ -19,3 +19,4 @@ captures/
 
 # Tuya security package, tied to the app key
 app/libs/
+tools/tuya_sdk/_tuya_bitmap_key.py

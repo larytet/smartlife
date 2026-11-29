@@ -135,16 +135,16 @@ SDK's native `libthing_security` and of the Java classes `ThingUserRegister` / `
 2. **Identity.** `identity = package + "_" + certSHA256`.
 3. **Signing key.** `identity + "_" + bitmapKey + "_" + app_secret`. A different package, certificate, bitmap or secret
    gives a different key, and the server rejects the request.
-4. **Channel key.** `chKey = hex(HMAC-SHA256(key = app_key, msg = identity))[8:24]`, sent with every request.
+4. **Channel key.** `chKey = hex(HMAC-SHA256(key = app_key, msg = identity))[8:16]` (8 characters, verified against the SDK's debug log)``, sent with every request.
 
 ### 4.3 One API call
 
 Every call is `POST application/x-www-form-urlencoded` to the gateway. The API name and version are form fields, not
 part of the URL.
 
-1. **Fields.** `a` (API name), `v` (version), `clientId` (= app_key), `os` = `Android`, `appVersion`, `sdkVersion`,
+1. **Fields.** `a` (API name; the SDK rewrites a leading `thing` to `smartlife`, so `thing.m.user.x` goes out as `smartlife.m.user.x`), `v` (version), `clientId` (= app_key), `os` = `Android`, `appVersion`, `sdkVersion`,
    `lang`, `deviceId` (random UUID kept for the install), `requestId` (fresh UUID per call), `time` (Unix seconds),
-   `et` = `3`, `chKey`, `channel` = `sdk`, `timeZoneId`, and `postData`. After login, `sid` (the session id) is also
+   `et` = `3`, `chKey`, `channel` = `sdk`, `timeZoneId`, `ttid` = `android` (signed), `cp` = `gzip`, `nd` = `1`, `deviceCoreVersion`, `osSystem`, `platform`, `bizData` (`{"brand":..,"customDomainSupport":"1","nd":"1","sdkInt":..}`) and `postData`. After login, `sid` (the session id) is also
    sent (**INFERRED**: it is in the signed-field list, and the script never reaches a call that needs it).
 2. **Request key.** `reqKey = hex(HMAC-SHA256(key = requestId, msg = signingKey))[:16]`, used as an AES-128 key. When
    the server hands out an `ecode` for a session, it is appended to the message (`signingKey + "_" + ecode`); the
