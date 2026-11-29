@@ -48,42 +48,204 @@ App                         Cloud                         Device
 
 ## 2. Bluetooth pairing
 
-The phone activates the device in the cloud. The device only needs BLE.
+Status of each statement: **OBSERVED** = seen in a real pairing (Android HCI snoop log of the Tuya App SDK pairing an EARU
+module with service `0xFD50`, 2026-11-29; every one of the 11 decodable frames passed its CRC under the keys derived below);
+**UNKNOWN** = not established. `tools/tuya_ble_session.py` implements all of it and rebuilds the captured first request,
+pair request and Wi-Fi message byte for byte. `python3 tools/btsnoop_att.py <log>` lists ATT traffic from a snoop log.
+
+The phone talks to the module over BLE, gives it the Wi-Fi name, password and the cloud's pairing token, and the module then
+joins Wi-Fi and activates itself against the cloud. The phone learns the result by polling the cloud, as in AP mode. The
+module's own key and the device ID come back from that poll (section 1), not over Bluetooth.
+
+### 2.1 Sequence
 
 ```
-App                         Cloud                         Device
- | scan advertisement (uuid / mac / PID)                     |
- |<----------------------------------------------------------|
- | BLE session: KLV frames, session key (libBleLib.so)       |
- |<--------------------------------------------------------->|
- | thing.m.device.blu.preactive / thing.m.device.blu.active  |
- |--------------------------->|                              |
- | thing.m.device.bind.status.get (uuid, mac, encryptValue)  |
- |--------------------------->|                              |
- |<-- Boolean ----------------|                              |
+Phone                              Cloud                                    Module (advertises 0xFD50, name "TUYA_")
+ | scan: product key, uuid                                                    |
+ | m.thing.device.bind.status.get.batch (uuid, encryptValue) ->  {deviceBind, resetFactory}
+ | s.m.gw.token.create (home gid)  ->  {token, secret}            (the Wi-Fi pairing token, as in section 1)
+ | m.thing.device.auth.key.get (uuid) -> {encryptedAuthKey, random}   = key11 and the IV for the first message
+ | smartlife.m.device.security.config  ->  {code, pub, url0}           (regional server, sent on to the module)
+ | connect, MTU 247, enable notifications on the notify characteristic
+ | 1 device info request  (key11, IV = random) ------------------------------>|
+ |<------------------------------ 2 device info reply: pair_rand, ...  (key11) |   key12 = MD5(key11 || pair_rand)
+ | 3 pair request: uuid (key12) --------------------------------------------->|
+ |<------------------------------------------ 4 pair reply: 0 = success (key12)|
+ | 5 Wi-Fi: {ccode, mac, pwd, reg, ssid, token} (key12) --------------------->|
+ |<------------------- 6 status notifications 0x801F, 0x801C, 0x001E (key12)   |  module joins Wi-Fi, activates
+ | smartlife.m.device.list.token (token), every 2 s  ->  {} ... {successDevices:[...]}   (device id, local key)
 ```
 
-- **CODE** `sdk/bluetooth/pdbbqdp.java`: `thing.m.device.bind.status.get` (v2.0 and v1.1) posts `uuid`, `mac`,
-  `encryptValue` and returns a **Boolean**. It does not return a device ID.
-- **CODE** `libBleLib.so` exports `Java_com_thingclips_ble_jni_BLEJniLib_*`: `madeSessionKey`,
-  `getNormalRequestData`, `getCommandRequestData`, `parseDataRecived`, `parseKLVData`, `crc4otaPackage`. Frame
-  layout and key derivation are not yet decoded; the open-source reference is in `EARU/tuya-ble.md`.
-- Related: `thing.m.device.beacon.active`, `thing.m.device.ble.mesh.*`, `thing.device.sec.devcert.validate`,
-  `thing.device.sec.devcert.ppk.validate` (**CODE**, security-certificate checks for newer devices).
-- How a BLE device receives its `localKey`: **UNKNOWN**.
-- Where the device ID comes from on this path: **INFERRED** from the advertisement and handshake, then the cloud.
-- The order `blu.preactive` then `blu.active` is **INFERRED** from the names; the call sequence was not traced.
+### 2.2 Cloud calls (OBSERVED in the SDK's debug log; request bodies as sent, values shown are formats)
+
+| Step | API | Body | Result |
+|---|---|---|---|
+| Already bound? | `m.thing.device.bind.status.get.batch` v2.0 | `{"data":"[{\"encryptValue\":\"<32 hex>\",\"uuid\":\"<16 chars>\"}]"}` | `[{"deviceBind":bool,"resetFactory":bool,"success":true,"uuid":".."}]` |
+| Wi-Fi token | `s.m.gw.token.create` v1.0, form field `gid` = home id | `{"timeZone":"+02:00"}` | `{"token":"<8>","secret":"<4>"}`; the module gets `region(2) + token + secret` (14 characters, for example `WE` + 8 + 4) |
+| **Keys** | `m.thing.device.auth.key.get` v3.0 | `{"mac":"","uuid":"<16 chars>"}` | `{"encryptedAuthKey":"<32 hex>","random":"<32 hex>"}` |
+| Server config | `smartlife.m.device.security.config` v1.0 | `{"securityLevel":0}` | `{"code":"WE-PROD","pub":1,"url0":"h3-we.iot-dns.com"}` (the `reg` object of message 5) |
+| Result | `smartlife.m.device.list.token` v5.0 | `{"token":"<8>"}` | `{}` until the device registers, then `{"errorDevices":[],"successDevices":[{...}]}` |
+
+`encryptedAuthKey` is **used directly as the 16-byte AES key** (`key11`), and `random` as the IV of the first message. Despite the
+name, the app never decrypts it: the cloud has already derived the key the module expects. (**OBSERVED**: the key decrypts the
+captured first request to a frame with a valid CRC. The firmware notes in `EARU/tuya-ble.md` section 6.3 describe
+`key_11 = MD5(auth_key || BLE_ID || IV)`; the cloud evaluates that, the phone never sees `auth_key`.) The older call
+`thing.m.device.blu.preactive` (returns `key11`, `localKey`, `devId`) belongs to the beacon flow and was not used here.
+Where `uuid` and `encryptValue` come from in the advertisement: **UNKNOWN** (section 2.8).
+
+### 2.3 GATT (OBSERVED; matches `EARU/tuya-ble.md` section 1)
+
+| Item | Value |
+|---|---|
+| Service | `0xFD50` (`0000fd50-0000-1000-8000-00805f9b34fb`) |
+| Write | `00000001-0000-1001-8001-00805f9b07d0` (ATT handle 0x0003), the SDK uses Write Command (no response) |
+| Notify | `00000002-0000-1001-8001-00805f9b07d0` (handle 0x0005), CCCD handle 0x0006 written `0100` |
+| Read | `00000003-0000-1001-8001-00805f9b07d0` (handle 0x0008), empty, not used |
+| MTU | the phone requests 247 (sends `f600` = 246, module answers `f700` = 247) |
+| Largest packet | the phone tells the module 243 in message 1 (MTU 247 minus the 3-byte ATT header minus 1) |
+
+### 2.4 Chunks, messages and frames (OBSERVED)
+
+```
+GATT write / notification = varint(chunk number) | payload
+  chunk 0:  0x00 | varint(total length) | (protocol version << 4) | first part of the message
+  chunk n:  varint(n) | next part                     (messages up to 243 bytes fit in one chunk, as in all captured writes)
+message   = mode (1) | IV (16) | AES-128-CBC( frame, zero-padded to a multiple of 16 )
+frame     = sn (4) | ack (4) | cmd (2) | data length (2) | data | CRC-16/MODBUS (2)       all big-endian, CRC over sn..data
+```
+
+- Protocol version nibble: the phone sends `2` (byte `0x20`), the module `4` (`0x40`).
+- `mode` selects the key: `0x0B` = key11, `0x0C` = key12. Mode `0x0F` also appears (section 2.8).
+- First message: IV = `random` from the cloud. Later phone messages used a fresh random IV each.
+- `key12 = MD5(key11 || pair_rand)`, `pair_rand` = bytes 6 to 11 of the module's device-info reply data.
+- Phone `sn` counts 1, 2, 3, ... The module answers with `sn` = its own counter and `ack` = the phone `sn` it answers (message 2
+  has sn 1 / ack 1, message 4 has sn 2 / ack 2); its later unsolicited notifications use `ack` 0.
+
+### 2.5 Commands (OBSERVED)
+
+| cmd | Direction | Mode | Data |
+|---|---|---|---|
+| `0x0000` request | phone | key11 | 2 bytes: largest packet size (`00f3` = 243) |
+| `0x0000` reply | module | key11 | 121 bytes, below |
+| `0x0001` pair | phone | key12 | 86 bytes, below; reply 1 byte, `00` = success |
+| `0x801B` Wi-Fi | phone | key12 | 4 bytes `00000001`, then the JSON below |
+| `0x801F` status | module | key12 | 4 bytes `00000004`, then `{"type":0,"stage":0,"status":0}`; later `"stage":2` |
+| `0x801C` | module | key12 | `0000000100` (meaning **UNKNOWN**) |
+| `0x001E` | module | key12 | 1 byte `00` (net status, as in the firmware notes) |
+| `0x0022` | module, then phone | key12 | module sends `0009`, phone answers `00` (meaning **UNKNOWN**) |
+
+**Device-info reply data (121 bytes).** `[0:2]` device version (`0 0`), `[2:4]` protocol version (`4 8`), `[4]` flags (`0x25`),
+`[5]` bound (`0`), `[6:12]` **pair_rand**, `[12:14]` hardware version (`0 0`), `[14:30]` a 16-byte key block (derived from the
+module's auth key; not needed by the phone), `[30:121]` constants and the 16-character **product key** (`key7mapd9sdpyyf9`
+for this module, preceded by length `0x10`), ending `00 00 02 03 c0 01 00 01 0f`. Fields after `[30]` other than the product
+key were not interpreted.
+
+**Pair request data (86 bytes).** `[0:16]` the module's `uuid` as ASCII, `[45]` = `01`, `[82]` = `01`, `[83]` = `01`, every other
+byte `00`. The three `01` flags were copied from the capture; their meaning is **UNKNOWN**, and the other firmware variant in
+`EARU/tuya-ble.md` section 3.2 uses a 44-byte layout (`uuid`, local key prefix, device id), which this module does not.
+
+**Wi-Fi data.** `00 00 00 01` then compact JSON, keys sorted (as fastjson writes them):
+`{"ccode":"IL","mac":"","pwd":"<password>","reg":{"code":"WE-PROD","pub":1,"url0":"h3-we.iot-dns.com"},"ssid":"<name>","token":"<14 chars>"}`.
+`ccode` is the country code of the phone's region, `mac` stays empty, `reg` is the cloud's security-config answer, `token` is
+`region + token + secret` from `s.m.gw.token.create`.
+
+### 2.6 Full transcript (dummy values, reproducible)
+
+The frames below are a complete exchange built by `tools/ble_transcript.py` with dummy values:
+`key11 = 000102030405060708090a0b0c0d0e0f`, IV `f0..ff`, `uuid = 0123456789abcdef`, `pair_rand = a1b2c3d4e5f6`, SSID `HomeNet`,
+password `correct horse`, token `WEabcdefghijkl`. The device-info reply carries the byte layout observed from the real
+module with a dummy key block. Real keys, IDs and Wi-Fi details are not published. Messages are shown as the sealed message and
+as the GATT chunk written or notified (chunk header `00 | length | version`).
+
+#### Message 1: phone: device info request, cmd 0x0000
+plaintext frame (16 bytes): `00000001000000000000000200f3784e`
+key: key11 (mode 0x0B)
+message (33 bytes): `0bf0f1f2f3f4f5f6f7f8f9fafbfcfdfeffe425d923cd811ee1afbfaec9d6532185`
+GATT write (36 bytes): `0021200bf0f1f2f3f4f5f6f7f8f9fafbfcfdfeffe425d923cd811ee1afbfaec9d6532185`
+
+#### Message 2: module: device info reply, cmd 0x0000
+plaintext frame (135 bytes): `000000010000000100000079000004082500a1b2c3d4e5f60000555555555555555555555555555555550000000000000000000000000000000000000000000000040200000000000000000000000000000000000000000000000000000000010008012000000000000000106b6579376d617064397364707979663900000203c00100010f469e`
+key: key11 (mode 0x0B)
+message (161 bytes): `0b101112131415161718191a1b1c1d1e1f96b84f2104868983ae07a44adf9e1957268ab023ca4ed97a3eaa973c15c2c9abde1f374cb93c75fb1496fca6c4cee53cffd37d760198f523053098a127ecb78d83acb46d9289b5d8b1329d3ce5b72ed6120651839ab9bdc1c4b69ba29bd80642408c120d0d783cc154c6264df3751feb6273927d42178afcc81a9c614ed1ecba5dbbb52069cdc8c32ff64d0906b4ba5f`
+GATT notification (165 bytes): `00a101200b101112131415161718191a1b1c1d1e1f96b84f2104868983ae07a44adf9e1957268ab023ca4ed97a3eaa973c15c2c9abde1f374cb93c75fb1496fca6c4cee53cffd37d760198f523053098a127ecb78d83acb46d9289b5d8b1329d3ce5b72ed6120651839ab9bdc1c4b69ba29bd80642408c120d0d783cc154c6264df3751feb6273927d42178afcc81a9c614ed1ecba5dbbb52069cdc8c32ff64d0906b4ba5f`
+
+key12 = MD5(key11 || pair_rand) = `b7fe422ae30f23d7c2ba8220a09fccd0`
+
+#### Message 3: phone: pair request, cmd 0x0001
+plaintext frame (100 bytes): `00000002000000000001005630313233343536373839616263646566000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000010100008c65`
+key: key12 (mode 0x0C)
+message (129 bytes): `0c202122232425262728292a2b2c2d2e2f8524def124c8b1704bca2361ba0c1b995116c1889cc893d61919889defdb0a5ee6488610765c57bc51c130fe43c4b4a4b0113d9989dc5fc0abefa8aedc6dfb011b49df85a296e5851656bacbfaad66695d41e0409a78e3c26b3307becc454dfcdba9d361cfb9073f6c23a52031ed6c18`
+GATT write (133 bytes): `008101200c202122232425262728292a2b2c2d2e2f8524def124c8b1704bca2361ba0c1b995116c1889cc893d61919889defdb0a5ee6488610765c57bc51c130fe43c4b4a4b0113d9989dc5fc0abefa8aedc6dfb011b49df85a296e5851656bacbfaad66695d41e0409a78e3c26b3307becc454dfcdba9d361cfb9073f6c23a52031ed6c18`
+
+#### Message 4: module: pair reply, cmd 0x0001 (0 = success)
+plaintext frame (15 bytes): `00000002000000020001000100afa3`
+key: key12 (mode 0x0C)
+message (33 bytes): `0c202122232425262728292a2b2c2d2e2f982dbfc8cae6dff54b452dd2c688a3a5`
+GATT notification (36 bytes): `0021200c202122232425262728292a2b2c2d2e2f982dbfc8cae6dff54b452dd2c688a3a5`
+
+#### Message 5: phone: Wi-Fi credentials, cmd 0x801B
+plaintext frame (165 bytes): `0000000300000000801b0097000000017b2263636f6465223a22494c222c226d6163223a22222c22707764223a22636f727265637420686f727365222c22726567223a7b22636f6465223a2257452d50524f44222c22707562223a312c2275726c30223a2268332d77652e696f742d646e732e636f6d227d2c2273736964223a22486f6d654e6574222c22746f6b656e223a2257456162636465666768696a6b6c227df467`
+key: key12 (mode 0x0C)
+message (193 bytes): `0c202122232425262728292a2b2c2d2e2f6efeb506f8979453811b5bb45a3d3b83772c3d58b280d64eaec64022e15b85ca1ea4003a170cd7718da7a99527ca6cd311a764dd5a8c5641ed28bda54ca88fe949907f1ff3c902ab8cc275e7e8fefc1751bd421de57ded75e6e098239345c35b3a01cfc3d1d8dd01a8587092f5a7b1f63fea1d561ef65146a4cb10d0f0708435b998fa585d3aad03552c3bfa3ce63c25ce932ff03556cbfe9b05f20830675992f2f3b1efef730b34b4fcec1fb13e1e80`
+GATT write (197 bytes): `00c101200c202122232425262728292a2b2c2d2e2f6efeb506f8979453811b5bb45a3d3b83772c3d58b280d64eaec64022e15b85ca1ea4003a170cd7718da7a99527ca6cd311a764dd5a8c5641ed28bda54ca88fe949907f1ff3c902ab8cc275e7e8fefc1751bd421de57ded75e6e098239345c35b3a01cfc3d1d8dd01a8587092f5a7b1f63fea1d561ef65146a4cb10d0f0708435b998fa585d3aad03552c3bfa3ce63c25ce932ff03556cbfe9b05f20830675992f2f3b1efef730b34b4fcec1fb13e1e80`
+
+Wi-Fi data as text: `{"ccode":"IL","mac":"","pwd":"correct horse","reg":{"code":"WE-PROD","pub":1,"url0":"h3-we.iot-dns.com"},"ssid":"HomeNet","token":"WEabcdefghijkl"}`
+
+#### Message 6: module: notification, cmd 0x801f
+plaintext frame (49 bytes): `0000000300000000801f0023000000047b2274797065223a302c227374616765223a302c22737461747573223a307d60c7`
+key: key12 (mode 0x0C)
+message (81 bytes): `0c606162636465666768696a6b6c6d6e6f6021e9616cbe7f6a2c39a08ad9ae65624c0fa6c661de66dcd2e668e5c8abeafbff2259c6475392418ac96cf6677670f1168f0aa4f6800b6839d9bbf07109ca09`
+GATT notification (84 bytes): `0051200c606162636465666768696a6b6c6d6e6f6021e9616cbe7f6a2c39a08ad9ae65624c0fa6c661de66dcd2e668e5c8abeafbff2259c6475392418ac96cf6677670f1168f0aa4f6800b6839d9bbf07109ca09`
+
+#### Message 7: module: notification, cmd 0x801c
+plaintext frame (19 bytes): `0000000400000000801c00050000000100ee14`
+key: key12 (mode 0x0C)
+message (49 bytes): `0c707172737475767778797a7b7c7d7e7f0cf3766af4094d1e7a06721ebd987684e4d9300d7330d0160869d72a5fbb7f4a`
+GATT notification (52 bytes): `0031200c707172737475767778797a7b7c7d7e7f0cf3766af4094d1e7a06721ebd987684e4d9300d7330d0160869d72a5fbb7f4a`
+
+#### Message 8: module: notification, cmd 0x001e
+plaintext frame (15 bytes): `0000000500000000001e0001004314`
+key: key12 (mode 0x0C)
+message (33 bytes): `0c808182838485868788898a8b8c8d8e8f2a71977919d8f6ea6826611b503c0f21`
+GATT notification (36 bytes): `0021200c808182838485868788898a8b8c8d8e8f2a71977919d8f6ea6826611b503c0f21`
+
+#### Message 9: module: notification, cmd 0x801f
+plaintext frame (49 bytes): `0000000600000000801f0023000000047b2274797065223a302c227374616765223a322c22737461747573223a307d7406`
+key: key12 (mode 0x0C)
+message (81 bytes): `0c909192939495969798999a9b9c9d9e9fcbb925de744d1630a02dbc7027fc4c655bf246d8b06b2aa53a55c774a7865877fe9569292086beeab935cdda96ba8c4c8bf34b27e2e15b9e2df115b982e2a6d7`
+GATT notification (84 bytes): `0051200c909192939495969798999a9b9c9d9e9fcbb925de744d1630a02dbc7027fc4c655bf246d8b06b2aa53a55c774a7865877fe9569292086beeab935cdda96ba8c4c8bf34b27e2e15b9e2df115b982e2a6d7`
+
+
+### 2.7 Verification
+
+- Real capture: 11 of 11 decodable frames passed the CRC under key11 or key12 as derived above; the first request was rebuilt
+  identically from `encryptedAuthKey`, `random` and `uuid`; the pair data and the Wi-Fi data were rebuilt identically from the
+  `uuid`, SSID, password, token and `reg` values the SDK used.
+- `python3 -m unittest test_tuya_ble_session` (in `tools/`): CRC, varint, chunking at several sizes, and a full exchange with a
+  simulated module.
+
+### 2.8 Not known yet
+
+- **How the `uuid` and `encryptValue` are made from the advertisement.** The scan response is `ff d0 07 | 00 00 04 28 | <16 device-specific bytes>`
+  (company `0x07D0`); the SDK reports `uuid` = a 16-character string and sends a 16-byte `encryptValue`. Neither AES-CBC nor
+  ECB under MD5 or SHA-256 of the product key, with IV zero or key, reproduced them from those 16 bytes. A
+  caller that already knows the `uuid` (for example from an earlier pairing) does not need this.
+- Mode `0x0F` messages (about a dozen, module to phone, after the module joined Wi-Fi) were not decoded; key unknown.
+- What the pair request's three `01` flags, `0x801C` and `0x0022` mean.
+- Whether `auth.key.get` needs the `mac`; the SDK sent it empty.
+- Which other modules use this variant. The module here advertises product key `key7mapd9sdpyyf9`, while the cloud lists the
+  device under product `aqzzdswzlecsgtqf` (a metering breaker).
 
 ## 3. Differences
 
 | | Wi-Fi (EZ/AP) | Bluetooth |
 |---|---|---|
-| App to device | EZ broadcast/multicast, or AP hotspot with HTTP/UDP | BLE, KLV frames, session key |
-| Pairing token | yes: `token`, `key`, `secret` from `device.token.create` | no |
-| Who registers with the cloud | the device | the app (`blu.active`) |
-| Completion check | poll `device.list.token`, returns the device | `bind.status.get`, returns a Boolean |
-| Device ID and `localKey` | in the `device.list.token` response | **UNKNOWN** / inferred |
-| Needs the device on Wi-Fi | yes | no |
+| App to device | EZ broadcast/multicast, or AP hotspot with HTTP/UDP | BLE, key11/key12 AES frames (section 2.4) |
+| Pairing token | yes: `token`, `key`, `secret` from `device.token.create` | yes: `s.m.gw.token.create` (module also needs `auth.key.get`) |
+| Who registers with the cloud | the device | the device (this module); `blu.active` belongs to the beacon flow |
+| Completion check | poll `device.list.token`, returns the device | the same poll |
+| Device ID and `localKey` | in the `device.list.token` response | in the same response |
+| Needs the device on Wi-Fi | yes | the module joins Wi-Fi afterwards |
 
 ## 4. How the App SDK talks to the cloud (accounts and request signing)
 

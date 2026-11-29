@@ -18,7 +18,7 @@ object TuyaBackend {
     fun init(app: Application) {
         // The Tuya App SDK must start on the main thread, in every process.
         ThingHomeSdk.init(app, BuildConfig.TUYA_APP_KEY, BuildConfig.TUYA_APP_SECRET)
-        ThingHomeSdk.setDebugMode(BuildConfig.DEBUG)
+        ThingHomeSdk.setDebugMode(BuildConfig.DEBUG || BuildConfig.TUYA_DEBUG)
     }
 
     fun auth(context: Context): AuthRepository = SdkAuth()

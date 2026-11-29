@@ -7,7 +7,7 @@ Status of every statement is marked:
   `custom_components/tuya_ble/tuya_ble/tuya_ble.py` and `const.py`). Not yet exercised against the EARU module.
 - **UNKNOWN**: not established. Do not build on it.
 
-Nothing in this app sends these frames yet. This document is the specification the first test tool will follow.
+The pairing exchange of this variant has since been captured and decoded in full: see `protocols/protocols.md` section 2 (key11 comes from the cloud's `m.thing.device.auth.key.get`, so the per-device secret problem of section 4 is solved for the App SDK's account). Nothing in this app sends these frames yet.
 
 ## 1. The module (OBSERVED)
 
