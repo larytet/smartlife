@@ -5,10 +5,15 @@ import com.smartlife.relay.data.google.CredentialManagerGoogleSignIn
 import com.smartlife.relay.data.tuya.CloudConfig
 
 class SmartLifeApp : Application() {
-    /** Replaceable so instrumented tests can start from a known backend. */
-    var container: AppContainer = createContainer().apply {
-        // Set `google.webClientId` in local.properties to enable "Continue with Google".
-        if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) googleSignIn = CredentialManagerGoogleSignIn(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+    /** Replaceable so instrumented tests can start from a known backend. Created in [onCreate], once a Context exists. */
+    lateinit var container: AppContainer
+
+    override fun onCreate() {
+        super.onCreate()
+        container = createContainer().apply {
+            // Set `google.webClientId` in local.properties to enable "Continue with Google".
+            if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()) googleSignIn = CredentialManagerGoogleSignIn(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+        }
     }
 
     /** The "real" flavor (cloud keys compiled in from tuya.toml) talks to Tuya; every other build is the demo backend. */
