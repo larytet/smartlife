@@ -1,5 +1,6 @@
 package com.smartlife.relay.data.sdk
 
+import com.smartlife.relay.data.tuyaapp.TuyaAppAuth
 import com.smartlife.relay.domain.AuthRepository
 import com.smartlife.relay.domain.Session
 import com.thingclips.smart.android.user.api.ILoginCallback
@@ -76,13 +77,7 @@ class SdkAuth(private val countryCode: String = defaultCountryCode()) : AuthRepo
     }
 
     companion object {
-        /** Calling code for the phone's region. Tuya needs one with every sign-up; a few common ones, else 1. */
-        fun defaultCountryCode(region: String = Locale.getDefault().country): String = when (region.uppercase()) {
-            "IL" -> "972"; "GB" -> "44"; "DE" -> "49"; "FR" -> "33"; "IT" -> "39"; "ES" -> "34"; "NL" -> "31"; "PL" -> "48"
-            "RU" -> "7"; "UA" -> "380"; "TR" -> "90"; "IN" -> "91"; "AU" -> "61"; "CA", "US" -> "1"; "SE" -> "46"; "CH" -> "41"
-            "AT" -> "43"; "BE" -> "32"; "PT" -> "351"; "GR" -> "30"; "CZ" -> "420"; "RO" -> "40"; "BG" -> "359"; "AE" -> "971"
-            else -> "1"
-        }
+        fun defaultCountryCode(region: String = Locale.getDefault().country): String = TuyaAppAuth.defaultCountryCode(region)
     }
 }
 

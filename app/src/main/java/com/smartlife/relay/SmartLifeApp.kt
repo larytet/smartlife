@@ -9,10 +9,8 @@ class SmartLifeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // The Tuya App SDK must start on the main thread, in every process.
         if (BuildConfig.TUYA_APP_KEY.isNotBlank()) {
-            com.thingclips.smart.home.sdk.ThingHomeSdk.init(this, BuildConfig.TUYA_APP_KEY, BuildConfig.TUYA_APP_SECRET)
-            com.thingclips.smart.home.sdk.ThingHomeSdk.setDebugMode(BuildConfig.DEBUG)
+            TuyaBackend.init(this)
         }
         container = createContainer().apply {
             // Set `google.webClientId` in local.properties to enable "Continue with Google".

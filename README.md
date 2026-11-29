@@ -112,6 +112,18 @@ link. It needs your own AppKey and AppSecret. Nothing in this repository reads `
 Devices paired through the official Smart Life app belong to Smart Life's user pool and are not visible to your own SDK
 app; they would have to be paired again through it.
 
+### Two builds: Tuya App SDK or pure Kotlin
+The app signs in, pairs over the device's hotspot and reads its devices through your own App SDK app. Two interchangeable
+backends do that; pick one when you build:
+
+    ./gradlew :app:assembleRelease                        # sdk (default): the closed-source Tuya App SDK, about 38 MB
+    ./gradlew :app:assembleRelease -Ptuya.backend=kotlin   # kotlin: our own client for the same gateway, no SDK binaries, about 5 MB
+
+The Kotlin backend (`data/tuyaapp/`) signs and encrypts requests exactly as the SDK does (`protocols/protocols.md` §4; unit
+tests compare it byte for byte with `tools/tuya_sdk/`). It needs `bitmap_key` in `tuya.toml`: run
+`python3.11 tools/tuya_sdk/generate_tuya_bitmap_key.py --write-toml` once. It does not do Bluetooth pairing, which only the SDK
+build offers. The security AAR in `app/libs` is needed only to generate that key, not by the Kotlin build.
+
 ### Pairing a device from the command line
 Put the device in AP mode (hold its button until the light blinks slowly; it then shows a `SmartLife-XXXX` hotspot).
 ```
