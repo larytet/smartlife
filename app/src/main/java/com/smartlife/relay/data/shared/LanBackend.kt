@@ -1,5 +1,7 @@
 package com.smartlife.relay.data.shared
 
+import com.smartlife.relay.data.tuya.MeterBreakerSpec
+import com.smartlife.relay.data.tuya.ReportFormatter
 import com.smartlife.relay.domain.Device
 import com.smartlife.relay.domain.DeviceReport
 import com.smartlife.relay.domain.DeviceTimer
@@ -139,7 +141,7 @@ class SharedHomeRepository(private val store: SharedDeviceStore) : HomeRepositor
     override suspend fun remove(deviceId: String) = store.remove(deviceId)
 }
 
-/** Live data points read over the LAN. Only the relay point has a known meaning here, so others are shown by number. */
+/** Live data points read over the LAN. The EARU metering breaker is named from [MeterBreakerSpec]; others are shown by number. */
 class LanStatusRepository(
     private val dir: LanDirectory,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -154,12 +156,17 @@ class LanStatusRepository(
         DeviceReport(items(dps), clock())
     }
 
-    internal fun items(dps: Map<String, JsonElement>): List<ReportItem> =
-        dps.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }.map { (k, v) ->
-            val p = v as? JsonPrimitive
-            val text = p?.booleanOrNull?.let { if (it) "On" else "Off" } ?: p?.content ?: v.toString()
-            if (k == "1") ReportItem("switch_1", "Relay", text) else ReportItem("dp_$k", "Data point $k", text)
-        }
+    internal fun items(dps: Map<String, JsonElement>): List<ReportItem> {
+        // The metering breaker's numbers are named, scaled and given units; any other device shows plain numbers.
+        val named = if (MeterBreakerSpec.matches(dps)) ReportFormatter.format(MeterBreakerSpec.points(dps)) else emptyList()
+        val rest = dps.entries.filter { !(named.isNotEmpty() && MeterBreakerSpec.known(it.key)) }
+            .sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }.map { (k, v) ->
+                val p = v as? JsonPrimitive
+                val text = p?.booleanOrNull?.let { if (it) "On" else "Off" } ?: p?.content ?: v.toString()
+                if (k == "1") ReportItem("switch_1", "Relay", text) else ReportItem("dp_$k", "Data point $k", text)
+            }
+        return named + rest
+    }
 }
 
 class NoTimers : TimerRepository {
