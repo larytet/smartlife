@@ -36,6 +36,21 @@ The "Continue with Google" button appears only when `google.webClientId=<OAuth w
 "Android" OAuth client for package `com.smartlife.relay` with the SHA-1 of the signing certificate. Without it the
 button is hidden. The demo backend accepts any Google token; a real backend must verify the ID token.
 
+## Tuya account setup
+One-time developer setup; end users never do this. Keys go in `tuya.toml` (never committed).
+1. Register at https://iot.tuya.com (email, slider CAPTCHA, emailed verification code, password).
+2. Create the App SDK app: App > App SDK > SDK Development > Create App. Type "Smart Life App SDK", package name
+   `com.smartlife.relay`, location "Outside Mainland China" (cannot be changed later). Open the Get Key tab and copy
+   the Android and iOS AppKey/AppSecret into `[android]` and `[ios]` in `tuya.toml`. Development edition: 100 users,
+   no store release.
+3. Create the cloud project: Cloud > Development > Create Cloud Project. Industry "Smart Home", development method
+   "Smart Home", data center matching your region (Central Europe is `eu`). Authorize the recommended APIs
+   (IoT Core, Authorization Token Management, Smart Home Basic Service) and add Device Status Notification from the
+   project's Service API tab. Copy the Access ID/Secret into `[cloud]` in `tuya.toml`.
+
+Planned, not working yet: sign up in the app, add the EARU switch (put it in pairing mode, enter the 2.4 GHz WiFi
+credentials), then control it over LAN 3.3 with cloud fallback. Today the app only does this against the demo backend.
+
 ## Secrets
 Never committed (see `.gitignore`): `tuya.toml` (Tuya App SDK and cloud keys), `.env` (see `.env.example`),
 `keystore.properties`, keystores, `local.properties`.
