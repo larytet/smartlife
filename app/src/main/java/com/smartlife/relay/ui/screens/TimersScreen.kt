@@ -19,6 +19,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -79,8 +82,9 @@ fun describe(t: DeviceTimer): String {
     val action = if (t.turnOn) "Turn on" else "Turn off"
     val at = "%02d:%02d".format(t.minuteOfDay / 60, t.minuteOfDay % 60)
     return when (t.kind) {
-        TimerKind.COUNTDOWN -> "$action in ${t.seconds / 60} min ${t.seconds % 60} s"
+        TimerKind.COUNTDOWN -> "Countdown: ${t.seconds / 60} min" + if (t.seconds % 60 != 0) " ${t.seconds % 60} s" else ""
         TimerKind.DAILY -> "$action every day at $at"
+        TimerKind.ONCE -> "$action once at $at"
         TimerKind.WEEKLY -> "$action at $at on " + dayNames.filterIndexed { i, _ -> t.weekdayMask and (1 shl i) != 0 }.joinToString(", ")
     }
 }
@@ -100,19 +104,23 @@ fun TimersScreen(c: AppContainer, deviceId: String, onBack: () -> Unit) {
             )
         },
         floatingActionButton = {
-            FloatingActionButton({ vm.clearError(); adding = true }, modifier = Modifier.testTag("add-timer")) { Icon(Icons.Default.Add, "Add timer") }
+            if (c.canEditTimers) FloatingActionButton({ vm.clearError(); adding = true }, modifier = Modifier.testTag("add-timer")) { Icon(Icons.Default.Add, "Add timer") }
         },
     ) { pad ->
         if (timers.isEmpty()) {
             Text("No timers yet.", Modifier.padding(pad).padding(24.dp).testTag("no-timers"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!c.canEditTimers) item {
+                Text("These are the schedules the cloud holds for this device, including ones set in other apps. They are shown read-only: change them in the app that created them.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("timers-readonly"))
+            }
             items(timers, key = { it.id }) { t ->
                 Card(Modifier.fillMaxWidth().testTag("timer-${t.id}"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(describe(t), Modifier.weight(1f))
-                        Switch(t.enabled, { vm.save(t.copy(enabled = it)) }, modifier = Modifier.testTag("timer-enabled-${t.id}"))
-                        IconButton({ vm.delete(t.id) }, modifier = Modifier.testTag("timer-delete-${t.id}")) { Icon(Icons.Default.Delete, "Delete timer") }
+                        Switch(t.enabled, { vm.save(t.copy(enabled = it)) }, enabled = c.canEditTimers, modifier = Modifier.testTag("timer-enabled-${t.id}"))
+                        if (c.canEditTimers) IconButton({ vm.delete(t.id) }, modifier = Modifier.testTag("timer-delete-${t.id}")) { Icon(Icons.Default.Delete, "Delete timer") }
                     }
                 }
             }
@@ -121,6 +129,37 @@ fun TimersScreen(c: AppContainer, deviceId: String, onBack: () -> Unit) {
 
     if (adding) AddTimerDialog(vm, onDismiss = { adding = false })
 }
+
+private class Choice<T>(val value: T, val text: String, val tag: String)
+
+/** A read-only field that opens a list of choices. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> ChoiceDropdown(label: String, fieldTag: String, options: List<Choice<T>>, selected: T, onSelect: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = options.first { it.value == selected }.text,
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.fillMaxWidth().menuAnchor().testTag(fieldTag),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { o ->
+                DropdownMenuItem(text = { Text(o.text) }, onClick = { onSelect(o.value); expanded = false }, modifier = Modifier.testTag(o.tag))
+            }
+        }
+    }
+}
+
+private val kindChoices = listOf(
+    Choice(TimerKind.COUNTDOWN, "Countdown", "kind-COUNTDOWN"),
+    Choice(TimerKind.DAILY, "Daily", "kind-DAILY"),
+    Choice(TimerKind.WEEKLY, "Weekly", "kind-WEEKLY"),
+)
+private val actionChoices = listOf(Choice(true, "Turn on", "action-on"), Choice(false, "Turn off", "action-off"))
 
 @Composable
 private fun AddTimerDialog(vm: TimersViewModel, onDismiss: () -> Unit) {
@@ -137,19 +176,14 @@ private fun AddTimerDialog(vm: TimersViewModel, onDismiss: () -> Unit) {
         title = { Text("New timer") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimerKind.entries.forEach { k ->
-                        FilterChip(kind == k, { kind = k }, label = { Text(k.name.lowercase().replaceFirstChar { it.uppercase() }) }, modifier = Modifier.testTag("kind-${k.name}"))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(turnOn, { turnOn = true }, label = { Text("Turn on") }, modifier = Modifier.testTag("action-on"))
-                    FilterChip(!turnOn, { turnOn = false }, label = { Text("Turn off") }, modifier = Modifier.testTag("action-off"))
-                }
+                ChoiceDropdown("Type", "timer-kind", kindChoices, kind) { kind = it }
                 if (kind == TimerKind.COUNTDOWN) {
+                    // A countdown only needs a time: when it runs out the device switches to its opposite state.
                     OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Minutes") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().testTag("minutes"))
+                    Text("When the time is up, the device switches to the opposite of its current state.", style = MaterialTheme.typography.bodySmall)
                 } else {
+                    ChoiceDropdown("Action", "timer-action", actionChoices, turnOn) { turnOn = it }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(hour, { hour = it.filter(Char::isDigit).take(2) }, label = { Text("Hour") }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f).testTag("hour"))

@@ -30,6 +30,8 @@ class AppContainer(
     devices: DeviceController? = null,
     /** False in builds that do not offer to remove a device from the account. */
     val canRemoveDevices: Boolean = true,
+    /** False when schedules are shown but cannot be created, changed or deleted from this app. */
+    val canEditTimers: Boolean = true,
 ) {
     val devices: DeviceController = devices ?: RoutingDeviceController(
         cloud = backend,

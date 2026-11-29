@@ -23,7 +23,7 @@ class TuyaCloudClientTest {
     private val config = CloudConfig("client123", "secretABC", "eu")
     private val tokenAnswer = """{"success":true,"result":{"access_token":"tok","expire_time":7200}}"""
 
-    private fun client(script: Script) = TuyaCloudClient(config, script, clock = { 1_700_000_000_000 })
+    private fun client(script: Script) = TuyaCloudClient(config, script, clock = { 1_700_000_000_000 }, confirmDelayMs = 0, confirmPolls = 3)
 
     @Test fun `signing matches the value computed by the working Python client`() {
         // golden values computed independently with the formula the Python tool used against the real cloud
@@ -89,18 +89,47 @@ class TuyaCloudClientTest {
         assertTrue(e.message!!.contains("Link App Account"))
     }
 
-    @Test fun `switching uses the device's own switch code`() = runBlocking {
+    @Test fun `switching uses the device's own switch code and waits for the device to report the new state`() = runBlocking {
+        var commanded = false
         val s = Script { c ->
             when {
                 c.url.contains("/token") -> tokenAnswer
-                c.url.endsWith("/status") -> """{"success":true,"result":[{"code":"switch_1","value":false}]}"""
+                c.url.endsWith("/commands") -> { commanded = true; """{"success":true,"result":true}""" }
+                // the device reports the old state until the command has been processed
+                c.url.endsWith("/status") -> """{"success":true,"result":[{"code":"switch_1","value":$commanded}]}"""
                 else -> """{"success":true,"result":true}"""
             }
         }
         assertEquals(true, client(s).setSwitch("d1", true))
-        val cmd = s.calls.last()
-        assertEquals("POST", cmd.method); assertTrue(cmd.url.endsWith("/v1.0/devices/d1/commands"))
+        val cmd = s.calls.first { it.url.endsWith("/commands") }
+        assertEquals("POST", cmd.method)
         assertEquals("""{"commands":[{"code":"switch_1","value":true}]}""", cmd.body)
+        assertTrue("a status read follows the command", s.calls.indexOf(s.calls.last { it.url.endsWith("/status") }) > s.calls.indexOf(cmd))
+    }
+
+    @Test fun `a command the device never confirms is reported as failed, not as done`() {
+        val s = Script { c ->
+            when {
+                c.url.contains("/token") -> tokenAnswer
+                c.url.endsWith("/status") -> """{"success":true,"result":[{"code":"switch","value":false}]}"""   // never changes
+                else -> """{"success":true,"result":true}"""
+            }
+        }
+        val e = assertThrows(CloudException::class.java) { runBlocking { client(s).setSwitch("d1", true) } }
+        assertTrue(e.message!!.contains("did not confirm"))
+    }
+
+    @Test fun `schedules are read from the cloud timer list`() = runBlocking {
+        val s = Script { c ->
+            if (c.url.contains("/token")) tokenAnswer else
+                """{"success":true,"result":[
+                    {"category":"scheduleCategory","date":"00000000","enable":true,"functions":[{"code":"switch_1","value":true}],"loops":"1111100","time":"05:50","timer_id":"932265341","timezone_id":"Asia/Jerusalem"},
+                    {"category":"scheduleCategory","date":"00000000","enable":false,"functions":[{"code":"switch_1","value":false}],"loops":"1111100","time":"06:11","timer_id":"932679414"}]}"""
+        }
+        val list = client(s).schedules("d1")
+        assertEquals(listOf(CloudSchedule("932265341", "05:50", "1111100", true, true, "00000000"),
+            CloudSchedule("932679414", "06:11", "1111100", false, false, "00000000")), list)
+        assertTrue(s.calls.last().url.endsWith("/v2.0/cloud/timer/device/d1"))
     }
 
     @Test fun `errors from the cloud carry its code and message`() {

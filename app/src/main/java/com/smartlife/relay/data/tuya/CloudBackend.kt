@@ -3,13 +3,11 @@ package com.smartlife.relay.data.tuya
 import com.smartlife.relay.domain.AuthRepository
 import com.smartlife.relay.domain.Device
 import com.smartlife.relay.domain.DeviceReport
-import com.smartlife.relay.domain.DeviceTimer
 import com.smartlife.relay.domain.DeviceTransport
 import com.smartlife.relay.domain.Home
 import com.smartlife.relay.domain.HomeRepository
 import com.smartlife.relay.domain.Session
 import com.smartlife.relay.domain.StatusRepository
-import com.smartlife.relay.domain.TimerRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,12 +75,4 @@ class ProjectAuth(label: String = "Tuya project") : AuthRepository {
     override suspend fun login(email: String, password: String) = unavailable<Session>()
     override suspend fun loginWithGoogle(idToken: String, email: String?) = unavailable<Session>()
     override fun logout() = Unit
-}
-
-/** Honest placeholder: timers are not implemented against real devices yet. */
-class UnsupportedTimers : TimerRepository {
-    override fun timers(deviceId: String): Flow<List<DeviceTimer>> = flowOf(emptyList())
-    override suspend fun save(timer: DeviceTimer): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Timers are not available for real devices yet"))
-    override suspend fun delete(timerId: String) = Unit
 }

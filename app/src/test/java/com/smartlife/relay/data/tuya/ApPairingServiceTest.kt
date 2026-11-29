@@ -41,6 +41,7 @@ class ApPairingServiceTest {
         }
         override suspend fun setSwitch(deviceId: String, on: Boolean) = on
         override suspend fun dataPoints(deviceId: String) = emptyList<DataPoint>()
+        override suspend fun schedules(deviceId: String) = emptyList<CloudSchedule>()
     }
 
     private inner class FakeHotspot(val fail: Boolean = false) : HotspotConnector {

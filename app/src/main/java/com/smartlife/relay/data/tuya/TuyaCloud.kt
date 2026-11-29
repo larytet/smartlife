@@ -1,6 +1,7 @@
 package com.smartlife.relay.data.tuya
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -41,6 +42,9 @@ data class CloudDevice(
     val switchOn: Boolean?,
 )
 
+/** A schedule held in the cloud (for example one set in the Smart Life app). [loops] is 7 digits starting on Sunday. */
+data class CloudSchedule(val id: String, val time: String, val loops: String, val turnOn: Boolean?, val enabled: Boolean, val date: String)
+
 class CloudException(val code: Int?, message: String) : Exception(message)
 
 /** What the app needs from Tuya's cloud: pairing tokens, the account's devices, and switching. */
@@ -51,6 +55,9 @@ interface TuyaCloud {
 
     /** What the device last reported, with units and scales from its specification. */
     suspend fun dataPoints(deviceId: String): List<DataPoint>
+
+    /** The device's schedules as the cloud holds them, whichever app created them. */
+    suspend fun schedules(deviceId: String): List<CloudSchedule>
 }
 
 data class CloudConfig(val accessId: String, val accessSecret: String, val region: String = "eu") {
@@ -99,6 +106,9 @@ class TuyaCloudClient(
     private val config: CloudConfig,
     private val http: HttpTransport = UrlConnectionTransport(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** After a command, how often and how many times to look for the device's own report of the new state. */
+    private val confirmDelayMs: Long = 400,
+    private val confirmPolls: Int = 6,
 ) : TuyaCloud {
     private val json = Json { ignoreUnknownKeys = true }
     private val tokenLock = Mutex()
@@ -200,7 +210,14 @@ class TuyaCloudClient(
             put("commands", buildJsonArray { add(buildJsonObject { put("code", code); put("value", on) }) })
         }
         call("POST", "/v1.0/devices/$deviceId/commands", body)
-        return on
+        // The cloud accepting a command is not the relay switching. Wait for the device to report the new state and
+        // fail honestly if it does not, instead of showing a state nobody has confirmed.
+        repeat(confirmPolls) {
+            delay(confirmDelayMs)
+            val now = call("GET", "/v1.0/devices/$deviceId/status")["result"]?.jsonArray?.let(::switchFrom)?.second
+            if (now == on) return on
+        }
+        throw CloudException(null, "The device did not confirm the change. It may be offline or busy")
     }
 
     override suspend fun dataPoints(deviceId: String): List<DataPoint> {
@@ -227,6 +244,22 @@ class TuyaCloudClient(
                 unit = values?.str("unit"),
                 scale = values?.get("scale")?.jsonPrimitive?.intOrNull ?: 0,
                 labels = (values?.get("label") as? JsonArray)?.map { it.jsonPrimitive.content } ?: emptyList(),
+            )
+        }
+    }
+
+    override suspend fun schedules(deviceId: String): List<CloudSchedule> {
+        val list = call("GET", "/v2.0/cloud/timer/device/$deviceId")["result"] as? JsonArray ?: return emptyList()
+        return list.mapNotNull { e ->
+            val t = e.jsonObject
+            val fn = (t["functions"] as? JsonArray)?.firstOrNull()?.jsonObject
+            CloudSchedule(
+                id = t.str("timer_id") ?: return@mapNotNull null,
+                time = t.str("time") ?: return@mapNotNull null,
+                loops = t.str("loops") ?: "0000000",
+                turnOn = fn?.get("value")?.jsonPrimitive?.booleanOrNull,
+                enabled = t["enable"]?.jsonPrimitive?.booleanOrNull ?: true,
+                date = t.str("date") ?: "00000000",
             )
         }
     }

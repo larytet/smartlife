@@ -28,6 +28,8 @@ import com.smartlife.relay.data.ble.BleScanner
 import com.smartlife.relay.data.fake.FakeBackend
 import com.smartlife.relay.data.fake.FakeWifiScanner
 import com.smartlife.relay.data.tuya.wifiPermission
+import com.smartlife.relay.domain.DeviceTimer
+import com.smartlife.relay.domain.TimerKind
 import com.smartlife.relay.domain.WifiNetwork
 import com.smartlife.relay.domain.WifiScanner
 import com.smartlife.relay.data.google.GoogleAccount
@@ -58,9 +60,9 @@ class AppFlowsTest {
     private var scenario: ActivityScenario<MainActivity>? = null
 
     /** Starts the app on [backend]. The shipped app starts empty; most tests use the demo fixture. */
-    private fun launchWith(backend: FakeBackend, wifi: WifiScanner = FakeWifiScanner()) {
+    private fun launchWith(backend: FakeBackend, wifi: WifiScanner = FakeWifiScanner(), canEditTimers: Boolean = true) {
         scenario?.close()
-        app.container = AppContainer(backend, wifi = wifi).also { it.backend.latencyMs = 50 }
+        app.container = AppContainer(backend, wifi = wifi, canEditTimers = canEditTimers).also { it.backend.latencyMs = 50 }
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitForIdle()
     }
@@ -212,11 +214,70 @@ class AppFlowsTest {
         rule.onNodeWithTag("add-timer").performClick()
         typeInto("minutes", "5")
         rule.onNodeWithTag("save-timer").performClick()
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Turn on in 5 min 0 s")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Turn on in 5 min 0 s").assertIsDisplayed()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Countdown: 5 min")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Countdown: 5 min").assertIsDisplayed()
         val id = runBlocking { container.timers.timers("dev-relay").first().first().id }
         rule.onNodeWithTag("timer-delete-$id").performClick()
         waitForTag("no-timers")
+    }
+
+    @Test fun readOnlySchedulesAreShownWithoutEditControls() {
+        val backend = FakeBackend.demo()
+        runBlocking { backend.save(DeviceTimer("t1", "dev-relay", TimerKind.WEEKLY, true, minuteOfDay = 5 * 60 + 50, weekdayMask = 0b1001111)) }
+        launchWith(backend, canEditTimers = false)
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("open-timers").performClick()
+        waitForTag("timer-t1")
+        rule.onNodeWithTag("timers-readonly").assertIsDisplayed()
+        rule.onNodeWithText("Turn on at 05:50 on Mon, Tue, Wed, Thu, Sun").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("add-timer")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("timer-delete-t1")).assertCountEquals(0)
+        rule.onNodeWithTag("timer-enabled-t1").assertIsNotEnabled()
+    }
+
+    private fun openNewTimerDialog() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("open-timers").performClick()
+        rule.onNodeWithTag("add-timer").performClick()
+    }
+
+    private fun chooseTimerKind(tag: String) {
+        rule.onNodeWithTag("timer-kind").performClick()
+        rule.onNodeWithTag(tag).performClick()
+    }
+
+    @Test fun timerTypeIsAListAndEachTypeShowsOnlyItsOwnFields() {
+        openNewTimerDialog()
+        // countdown (the default): just the minutes
+        rule.onNodeWithTag("minutes").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("timer-action")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("hour")).assertCountEquals(0)
+        // daily: the on/off list and the time, no minutes, no weekdays
+        chooseTimerKind("kind-DAILY")
+        rule.onNodeWithTag("timer-action").assertIsDisplayed()
+        rule.onNodeWithTag("hour").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("minutes")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("day-0")).assertCountEquals(0)
+        // weekly adds the weekdays
+        chooseTimerKind("kind-WEEKLY")
+        rule.onNodeWithTag("day-0").assertIsDisplayed()
+        rule.onNodeWithTag("timer-action").assertIsDisplayed()
+        // and back to countdown
+        chooseTimerKind("kind-COUNTDOWN")
+        rule.onNodeWithTag("minutes").assertIsDisplayed()
+        rule.onAllNodes(hasTestTag("day-0")).assertCountEquals(0)
+    }
+
+    @Test fun aDailyTimerIsSavedWithTheChosenAction() {
+        openNewTimerDialog()
+        chooseTimerKind("kind-DAILY")
+        rule.onNodeWithTag("timer-action").performClick()
+        rule.onNodeWithTag("action-off").performClick()
+        typeInto("hour", "22"); typeInto("minute", "30")
+        rule.onNodeWithTag("save-timer").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Turn off every day at 22:30")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun weeklyTimerWithNoWeekdayIsRejected() {
@@ -224,6 +285,7 @@ class AppFlowsTest {
         rule.onNodeWithTag("device-card-dev-relay").performClick()
         rule.onNodeWithTag("open-timers").performClick()
         rule.onNodeWithTag("add-timer").performClick()
+        rule.onNodeWithTag("timer-kind").performClick()
         rule.onNodeWithTag("kind-WEEKLY").performClick()
         (0..4).forEach { rule.onNodeWithTag("day-$it").performClick() }   // the dialog defaults to Mon-Fri; switch them all off
         rule.onNodeWithTag("save-timer").performClick()

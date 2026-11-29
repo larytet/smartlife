@@ -27,7 +27,7 @@ data class DeviceState(
     val error: String? = null,
 )
 
-enum class TimerKind { COUNTDOWN, DAILY, WEEKLY }
+enum class TimerKind { COUNTDOWN, DAILY, WEEKLY, ONCE }
 
 data class DeviceTimer(
     val id: String,
@@ -44,7 +44,7 @@ data class DeviceTimer(
     /** Returns an error message, or null when the timer is valid. */
     fun validate(): String? = when (kind) {
         TimerKind.COUNTDOWN -> if (seconds !in 1..86_400) "Countdown must be between 1 second and 24 hours" else null
-        TimerKind.DAILY -> if (minuteOfDay !in 0..1439) "Time of day is out of range" else null
+        TimerKind.DAILY, TimerKind.ONCE -> if (minuteOfDay !in 0..1439) "Time of day is out of range" else null
         TimerKind.WEEKLY -> when {
             minuteOfDay !in 0..1439 -> "Time of day is out of range"
             weekdayMask and 0x7F == 0 -> "Pick at least one weekday"

@@ -11,9 +11,9 @@ import com.smartlife.relay.data.tuya.CloudConfig
 import com.smartlife.relay.data.tuya.CloudDeviceTransport
 import com.smartlife.relay.data.tuya.CloudHomeRepository
 import com.smartlife.relay.data.tuya.CloudStatusRepository
+import com.smartlife.relay.data.tuya.CloudTimerRepository
 import com.smartlife.relay.data.tuya.ProjectAuth
 import com.smartlife.relay.data.tuya.TuyaCloudClient
-import com.smartlife.relay.data.tuya.UnsupportedTimers
 import com.smartlife.relay.domain.DeviceState
 import com.smartlife.relay.domain.RoutingDeviceController
 
@@ -39,12 +39,13 @@ object RealContainer {
             backend = FakeBackend(),
             auth = ProjectAuth(),
             homes = NicknameHomeRepository(homes, PrefsNameStore(context)),
-            timers = UnsupportedTimers(),
+            timers = CloudTimerRepository(cloud),
             pairing = ApPairingService(cloud, AndroidHotspotConnector(context), wifi),
             status = CloudStatusRepository(cloud),
             wifi = wifi,
             devices = controller,
             canRemoveDevices = false,
+            canEditTimers = false,
         )
     }
 }

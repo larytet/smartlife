@@ -20,7 +20,7 @@ class RoutingDeviceController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val lanFreshMs: Long = 30_000,
     private val lanTimeoutMs: Long = 500,
-    private val cloudTimeoutMs: Long = 5_000,
+    private val cloudTimeoutMs: Long = 8_000,
 ) : DeviceController {
 
     private val states = MutableStateFlow<Map<String, DeviceState>>(emptyMap())
