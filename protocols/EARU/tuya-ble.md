@@ -48,7 +48,7 @@ One primary service, three characteristics, all vendor specific:
 | service `0000fd50-0000-1000-8000-00805f9b34fb` | n/a | Tuya BLE service |
 | `00000001-0000-1001-8001-00805f9b07d0` | write, write-without-response | phone to device |
 | `00000002-0000-1001-8001-00805f9b07d0` | notify (has a CCCD) | device to phone |
-| `00000003-0000-1001-8001-00805f9b07d0` | read | UNKNOWN purpose |
+| `00000003-0000-1001-8001-00805f9b07d0` | read | UNKNOWN purpose; reads as **empty (0 bytes)** while unpaired (OBSERVED) |
 
 **Difference from the reference**: `ha_tuya_ble` uses service `0xA201` and characteristics `0x2B11` (write) and `0x2B10`
 (notify). This module uses the newer `0xFD50` service with `0000000N-0000-1001-8001-00805f9b07d0` characteristics. The
@@ -165,6 +165,19 @@ advertisement. Therefore:
 
 Steps 3 and 4 are safe to run: they only enable notifications, read, and send a message the module cannot decrypt.
 Step 5 changes device state and needs account credentials.
+
+### Results so far (OBSERVED, 2026-11-29, `tools/tuya_ble_probe.py`)
+
+| Step | Result |
+|---|---|
+| 1 scan | Module found, advertisement as in section 1. It advertises only for a few minutes after being put in pairing mode. |
+| 2 connect | Connects without pairing; services resolve; GATT table matches section 1 exactly. |
+| 3 notify and read | Notifications enable without error. Reading `...0003` returns 0 bytes. |
+| 4 device info with placeholder key `000000`, protocol version 2 | Both chunks (20 + 17 bytes) accepted by the write characteristic. **No notification within 10 s and the module did not drop the link.** A wrongly keyed message is silently ignored. |
+
+Consequences: the transport and chunk sizes are accepted, but nothing yet confirms the framing in section 2. That needs a
+reply to a correctly keyed message, which needs the account's local key (section 4). It is also still unknown whether an
+unbound module expects a different first message or key than the reference uses.
 
 ### Tools
 
