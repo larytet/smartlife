@@ -210,6 +210,7 @@ class AppFlowsTest {
     @Test fun addAndDeleteACountdownTimer() {
         signInDemo()
         rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("section-timers-header").performClick()
         rule.onNodeWithTag("open-timers").performClick()
         rule.onNodeWithTag("add-timer").performClick()
         typeInto("minutes", "5")
@@ -227,6 +228,7 @@ class AppFlowsTest {
         launchWith(backend, canEditTimers = false)
         signInDemo()
         rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("section-timers-header").performClick()
         rule.onNodeWithTag("open-timers").performClick()
         waitForTag("timer-t1")
         rule.onNodeWithTag("timers-readonly").assertIsDisplayed()
@@ -239,6 +241,7 @@ class AppFlowsTest {
     private fun openNewTimerDialog() {
         signInDemo()
         rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("section-timers-header").performClick()
         rule.onNodeWithTag("open-timers").performClick()
         rule.onNodeWithTag("add-timer").performClick()
     }
@@ -283,6 +286,7 @@ class AppFlowsTest {
     @Test fun weeklyTimerWithNoWeekdayIsRejected() {
         signInDemo()
         rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("section-timers-header").performClick()
         rule.onNodeWithTag("open-timers").performClick()
         rule.onNodeWithTag("add-timer").performClick()
         rule.onNodeWithTag("timer-kind").performClick()
@@ -408,6 +412,7 @@ class AppFlowsTest {
     @Test fun openingADeviceShowsItsReportedStatus() {
         signInDemo()
         rule.onNodeWithTag("device-card-dev-relay").performClick()
+        rule.onNodeWithTag("section-status-header").performClick()
         waitForTag("report-cur_voltage")
         rule.onNodeWithText("230.1 V").assertIsDisplayed()
         rule.onNodeWithText("25.4 W").assertIsDisplayed()
@@ -418,6 +423,7 @@ class AppFlowsTest {
     @Test fun anOfflineDeviceExplainsWhyThereIsNoStatus() {
         signInDemo()
         rule.onNodeWithTag("device-card-dev-garage").performClick()
+        rule.onNodeWithTag("section-status-header").performClick()
         waitForTag("report-error")
         rule.onNodeWithText("The device is offline").assertIsDisplayed()
     }

@@ -16,9 +16,9 @@ class SmartLifeApp : Application() {
         }
     }
 
-    /** The "real" flavor (cloud keys compiled in from tuya.toml) talks to Tuya; every other build is the demo backend. */
+    /** The "real" flavor (cloud keys compiled in from tuya.toml) talks to Tuya; every other build holds no keys and gets devices from share codes. */
     private fun createContainer(): AppContainer {
         val config = CloudConfig(BuildConfig.TUYA_CLOUD_ACCESS_ID, BuildConfig.TUYA_CLOUD_ACCESS_SECRET, BuildConfig.TUYA_CLOUD_REGION)
-        return if (config.isConfigured) RealContainer.create(this, config) else AppContainer()
+        return if (config.isConfigured) RealContainer.create(this, config) else SharedContainer.create(this)
     }
 }

@@ -1,0 +1,125 @@
+package com.smartlife.relay.data.shared
+
+import com.smartlife.relay.domain.Device
+import com.smartlife.relay.domain.DeviceReport
+import com.smartlife.relay.domain.DeviceTimer
+import com.smartlife.relay.domain.DeviceTransport
+import com.smartlife.relay.domain.Home
+import com.smartlife.relay.domain.HomeRepository
+import com.smartlife.relay.domain.LanPort
+import com.smartlife.relay.domain.PairCandidate
+import com.smartlife.relay.domain.PairFailure
+import com.smartlife.relay.domain.PairingEvent
+import com.smartlife.relay.domain.PairingService
+import com.smartlife.relay.domain.ReportItem
+import com.smartlife.relay.domain.SharedDevice
+import com.smartlife.relay.domain.SharingService
+import com.smartlife.relay.domain.StatusRepository
+import com.smartlife.relay.domain.TimerRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.concurrent.ConcurrentHashMap
+
+/** Opens sessions to imported devices. [discover] and [open] are replaceable so tests need no network. */
+class LanDirectory(
+    private val store: SharedDeviceStore,
+    private val discover: (Set<String>) -> Map<String, String> = { Lan35.discover(it) },
+    private val open: (host: String, key: String) -> Lan35.Link = { h, k -> Lan35.Link.open(h, k) },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val hosts = ConcurrentHashMap<String, String>()
+    @Volatile var lastError: String? = null
+
+    /** Runs [block] on a fresh session. A cached address that no longer answers is dropped and looked up again. */
+    suspend fun <T> withLink(id: String, block: (Lan35.Link) -> T): T = withContext(Dispatchers.IO) {
+        val dev = store.devices.value.firstOrNull { it.id == id } ?: error("Unknown device")
+        val result = runCatching {
+            val cached = hosts[id]
+            val viaCache = cached?.let { host -> runCatching { open(host, dev.localKey).use(block) }.getOrNull()?.let { Holder(it) } }
+            viaCache?.value ?: run {
+                hosts.remove(id)
+                val host = discover(setOf(id))[id]
+                    ?: error("Device not found on this Wi-Fi network. Is the phone on the same network as the device?")
+                hosts[id] = host
+                open(host, dev.localKey).use(block)
+            }
+        }
+        lastError = result.exceptionOrNull()?.let { it.message ?: "Could not reach the device" }
+        result.getOrThrow()
+    }
+
+    private class Holder<T>(val value: T)
+
+    fun now() = clock()
+}
+
+/** Switches imported devices over the LAN. Reports success only with the state the device confirmed. */
+class LanTransport(private val dir: LanDirectory, private val dp: String = "1") : LanPort {
+    override fun lastSeenMs(deviceId: String): Long = dir.now()   // always try the LAN first; there is no other route
+
+    override suspend fun setSwitch(deviceId: String, on: Boolean): Boolean = dir.withLink(deviceId) { link ->
+        val code = link.control(buildJsonObject { put(dp, on) }, dir.now() / 1000)
+        require(code == 0) { "The device rejected the command (code $code)" }
+        (link.status(deviceId)[dp] as? JsonPrimitive)?.booleanOrNull ?: on
+    }
+}
+
+/** The fallback route of an imported device does not exist, so it re-raises why the LAN attempt failed. */
+class NoCloud(private val dir: LanDirectory) : DeviceTransport {
+    override suspend fun setSwitch(deviceId: String, on: Boolean): Boolean =
+        error(dir.lastError ?: "Device not reachable on the local network")
+}
+
+class SharedHomeRepository(private val store: SharedDeviceStore) : HomeRepository {
+    private val home = Home("shared", "My devices", emptyList())
+    override fun homes(): Flow<List<Home>> = flowOf(listOf(home))
+    override fun devices(homeId: String): Flow<List<Device>> =
+        store.devices.map { list -> list.map { Device(it.id, it.name, null, "kg", online = true) } }
+    override suspend fun rename(deviceId: String, name: String) = store.rename(deviceId, name.trim().ifBlank { return })
+    override suspend fun remove(deviceId: String) = store.remove(deviceId)
+}
+
+/** Live data points read over the LAN. Only the relay point has a known meaning here, so others are shown by number. */
+class LanStatusRepository(private val dir: LanDirectory, private val clock: () -> Long = System::currentTimeMillis) : StatusRepository {
+    override suspend fun report(deviceId: String): Result<DeviceReport> = runCatching {
+        val dps = dir.withLink(deviceId) { it.status(deviceId) }
+        DeviceReport(items(dps), clock())
+    }
+
+    internal fun items(dps: Map<String, JsonElement>): List<ReportItem> =
+        dps.entries.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }.map { (k, v) ->
+            val p = v as? JsonPrimitive
+            val text = p?.booleanOrNull?.let { if (it) "On" else "Off" } ?: p?.content ?: v.toString()
+            if (k == "1") ReportItem("switch_1", "Relay", text) else ReportItem("dp_$k", "Data point $k", text)
+        }
+}
+
+class NoTimers : TimerRepository {
+    override fun timers(deviceId: String): Flow<List<DeviceTimer>> = flowOf(emptyList())
+    override suspend fun save(timer: DeviceTimer): Result<Unit> = Result.failure(UnsupportedOperationException("Timers are not available for shared devices"))
+    override suspend fun delete(timerId: String) = Unit
+}
+
+/** Pairing needs the Tuya cloud, which this build does not contain. Devices arrive through share codes instead. */
+class NoPairing : PairingService {
+    override fun candidates(): Flow<PairCandidate> = kotlinx.coroutines.flow.emptyFlow()
+    override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> =
+        flowOf(PairingEvent.Failed(PairFailure.NOT_SUPPORTED))
+}
+
+/** The sharing role of a phone without cloud keys: it can pass on what it imported, and import more. */
+class StoreSharing(private val store: SharedDeviceStore) : SharingService {
+    override val canImport = true
+    override suspend fun export(deviceId: String): Result<SharedDevice> =
+        store.devices.value.firstOrNull { it.id == deviceId }?.let { Result.success(it) }
+            ?: Result.failure(IllegalStateException("This device is not known to the app"))
+    override fun import(device: SharedDevice) = store.put(device)
+}

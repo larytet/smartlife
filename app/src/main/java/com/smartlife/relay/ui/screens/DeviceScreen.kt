@@ -3,6 +3,8 @@ package com.smartlife.relay.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +15,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -34,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,10 +160,12 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
                 Text(if (st?.on == true) "On" else "Off", style = MaterialTheme.typography.headlineMedium)
                 st?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("detail-error")) }
 
-                ReportCard(report, onRefresh = vm::refresh)
-
-                Button({ onTimers(id) }, Modifier.fillMaxWidth().testTag("open-timers")) { Text("Timers and schedules") }
-                OutlinedButton({ renaming = true }, Modifier.fillMaxWidth().testTag("rename")) { Text("Rename") }
+                Section("Status", "status") { ReportBody(report, onRefresh = vm::refresh) }
+                Section("Timers", "timers") {
+                    Text("Countdowns, daily and weekly schedules.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button({ onTimers(id) }, Modifier.fillMaxWidth().testTag("open-timers")) { Text("Open timers and schedules") }
+                }
+                c.sharing?.let { sharing -> Section("Share device", "share") { ShareContent(sharing, id) } }
             }
         }
     }
@@ -194,26 +201,39 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
     }
 }
 
+/** A card whose header toggles its body. Collapsed by default; nothing inside is composed (or loaded) until opened. */
 @Composable
-private fun ReportCard(report: DeviceViewModel.Report, onRefresh: () -> Unit) {
-    Card(Modifier.fillMaxWidth().testTag("report"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Reported status", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onRefresh, enabled = !report.loading, modifier = Modifier.testTag("report-refresh")) { Text(if (report.loading) "Reading…" else "Refresh") }
+private fun Section(title: String, tag: String, body: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth().testTag("section-$tag"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp).testTag("section-$tag-header"), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) "Collapse $title" else "Expand $title")
             }
-            report.items.forEach { item ->
-                Row(Modifier.fillMaxWidth().testTag("report-${item.code}"), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(item.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(item.value, fontWeight = FontWeight.Medium)
-                }
-            }
-            if (report.items.isEmpty() && report.error == null && report.fetchedAtMs == null) Text("Reading the device status…", modifier = Modifier.testTag("report-loading"))
-            report.fetchedAtMs?.let {
-                Text("Read at ${clock.format(Date(it))}. These are the values the device last reported through the cloud; a meter's readings can be older than that.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("report-updated"))
-            }
-            report.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("report-error")) }
+            if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = body)
         }
+    }
+}
+
+@Composable
+private fun ReportBody(report: DeviceViewModel.Report, onRefresh: () -> Unit) {
+    Column(Modifier.testTag("report"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Reported by the device", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onRefresh, enabled = !report.loading, modifier = Modifier.testTag("report-refresh")) { Text(if (report.loading) "Reading…" else "Refresh") }
+        }
+        report.items.forEach { item ->
+            Row(Modifier.fillMaxWidth().testTag("report-${item.code}"), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(item.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(item.value, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (report.items.isEmpty() && report.error == null && report.fetchedAtMs == null) Text("Reading the device status…", modifier = Modifier.testTag("report-loading"))
+        report.fetchedAtMs?.let {
+            Text("Read at ${clock.format(Date(it))}. A meter's readings can be older than that when they come through the cloud.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("report-updated"))
+        }
+        report.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("report-error")) }
     }
 }

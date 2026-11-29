@@ -43,8 +43,8 @@ android {
         applicationId = "com.smartlife.relay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // OAuth "Web application" client ID of the Google Cloud project; empty hides Google sign-in.
         // Read from local.properties (gitignored): google.webClientId=...
@@ -123,6 +123,9 @@ dependencies {
     implementation("org.bouncycastle:bctls-jdk18on:1.78.1")
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
     implementation("org.bouncycastle:bcutil-jdk18on:1.78.1")
+    // QR codes for sharing devices: ZXing core draws them; Google's code scanner (no camera permission) reads them.
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

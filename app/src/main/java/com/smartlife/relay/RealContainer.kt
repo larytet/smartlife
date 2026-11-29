@@ -25,6 +25,7 @@ object RealContainer {
     fun create(context: Context, config: CloudConfig): AppContainer {
         val cloud = TuyaCloudClient(config)
         val wifi = AndroidWifiScanner(context)
+        val nameStore = PrefsNameStore(context)
         lateinit var controller: RoutingDeviceController
         val homes = CloudHomeRepository(cloud) { list ->
             val now = System.currentTimeMillis()
@@ -38,7 +39,7 @@ object RealContainer {
         return AppContainer(
             backend = FakeBackend(),
             auth = ProjectAuth(),
-            homes = NicknameHomeRepository(homes, PrefsNameStore(context)),
+            homes = NicknameHomeRepository(homes, nameStore),
             timers = CloudTimerRepository(cloud),
             pairing = ApPairingService(cloud, AndroidHotspotConnector(context), wifi),
             status = CloudStatusRepository(cloud),
@@ -46,6 +47,7 @@ object RealContainer {
             devices = controller,
             canRemoveDevices = false,
             canEditTimers = false,
+            sharing = com.smartlife.relay.data.tuya.CloudSharing(cloud, nameStore),
         )
     }
 }

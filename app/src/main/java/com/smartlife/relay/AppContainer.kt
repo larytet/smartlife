@@ -9,6 +9,7 @@ import com.smartlife.relay.domain.DeviceController
 import com.smartlife.relay.domain.HomeRepository
 import com.smartlife.relay.domain.PairingService
 import com.smartlife.relay.domain.RoutingDeviceController
+import com.smartlife.relay.domain.SharingService
 import com.smartlife.relay.domain.StatusRepository
 import com.smartlife.relay.domain.TimerRepository
 import com.smartlife.relay.domain.WifiScanner
@@ -32,6 +33,10 @@ class AppContainer(
     val canRemoveDevices: Boolean = true,
     /** False when schedules are shown but cannot be created, changed or deleted from this app. */
     val canEditTimers: Boolean = true,
+    /** Null hides sharing. Otherwise it builds share codes and, when [SharingService.canImport], accepts them. */
+    val sharing: SharingService? = null,
+    /** False in the build without cloud keys, where devices only arrive through share codes. */
+    val canPair: Boolean = true,
 ) {
     val devices: DeviceController = devices ?: RoutingDeviceController(
         cloud = backend,

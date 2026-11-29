@@ -169,6 +169,12 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Add device", style = MaterialTheme.typography.headlineSmall)
+            c.sharing?.takeIf { it.canImport }?.let { ImportSection(it) { name -> if (!c.canPair) onDone() } }
+            if (!c.canPair) {
+                Text("New devices cannot be set up from this build. Ask whoever owns the device for a share code.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                return@Column
+            }
 
             when {
                 ui.doneName != null -> {

@@ -107,13 +107,13 @@ fun TimersScreen(c: AppContainer, deviceId: String, onBack: () -> Unit) {
             if (c.canEditTimers) FloatingActionButton({ vm.clearError(); adding = true }, modifier = Modifier.testTag("add-timer")) { Icon(Icons.Default.Add, "Add timer") }
         },
     ) { pad ->
-        if (timers.isEmpty()) {
-            Text("No timers yet.", Modifier.padding(pad).padding(24.dp).testTag("no-timers"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         LazyColumn(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!c.canEditTimers) item {
                 Text("These are the schedules the cloud holds for this device, including ones set in other apps. They are shown read-only: change them in the app that created them.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("timers-readonly"))
+            }
+            if (timers.isEmpty()) item {
+                Text("No timers yet.", Modifier.testTag("no-timers"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(timers, key = { it.id }) { t ->
                 Card(Modifier.fillMaxWidth().testTag("timer-${t.id}"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

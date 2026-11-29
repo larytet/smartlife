@@ -76,3 +76,19 @@ class ProjectAuth(label: String = "Tuya project") : AuthRepository {
     override suspend fun loginWithGoogle(idToken: String, email: String?) = unavailable<Session>()
     override fun logout() = Unit
 }
+
+/** Builds share codes from the account's device list, which is where the local keys come from. */
+class CloudSharing(private val cloud: TuyaCloud, private val names: com.smartlife.relay.domain.NameStore) : com.smartlife.relay.domain.SharingService {
+    override val canImport = false
+
+    override suspend fun export(deviceId: String): Result<com.smartlife.relay.domain.SharedDevice> = try {
+        val d = cloud.devices().firstOrNull { it.id == deviceId }
+        val key = d?.localKey
+        if (d == null || key.isNullOrBlank()) Result.failure(IllegalStateException("The cloud did not return a local key for this device"))
+        else Result.success(com.smartlife.relay.domain.SharedDevice(d.id, key, names.names.value[d.id] ?: d.name))
+    } catch (e: CloudException) {
+        Result.failure(IllegalStateException(e.message ?: "Could not read the device from the cloud", e))
+    }
+
+    override fun import(device: com.smartlife.relay.domain.SharedDevice) = throw UnsupportedOperationException("Import is not available in this build")
+}

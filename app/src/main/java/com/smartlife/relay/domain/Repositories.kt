@@ -64,3 +64,15 @@ interface NameStore {
     /** A blank or null [name] removes the nickname, so the original name is shown again. */
     fun set(deviceId: String, name: String?)
 }
+
+/** Hands a device to another phone, or accepts one from another phone, as a [SharedDevice]. */
+interface SharingService {
+    /** False in the build that holds the cloud account: it shares its devices but does not import any. */
+    val canImport: Boolean
+
+    /** Builds what the other phone needs. Fails when this app does not hold the device's key. */
+    suspend fun export(deviceId: String): Result<SharedDevice>
+
+    /** Accepts a device from another phone, so it shows in the list and is controlled over the local network. */
+    fun import(device: SharedDevice)
+}
