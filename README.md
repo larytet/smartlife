@@ -8,10 +8,23 @@ is over the local network (protocol 3.5, `protocols/EARU/lan-3.5.md`), not the T
 against a stand-in device and not yet confirmed on a real relay.
 
 ## Target hardware
+![EARU EAWCBT-J on a 35 mm DIN rail, with the Smart Life app](docs/img/eawcbt-j-with-app.png)
+
+These relays clip onto a standard **35 mm DIN rail** (the "top hat" rail inside a consumer unit), one module wide, next to the ordinary breakers.
+
+| Bare 35 mm rail | Rail end view | Breakers clipped on |
+|---|---|---|
+| <img src="docs/img/din-rail-35mm-bare.jpg" width="260"> | <img src="docs/img/din-rail-35mm-end-view.jpg" width="260"> | <img src="docs/img/din-rail-with-breakers.jpg" width="260"> |
+
+<img src="docs/img/eawcbt-j.png" width="160" align="right">
+
 Switches (WiFi relays) from the OEM EARU that the app is being developed against:
 - EAWCBT-J
 - EAWCBT-P
 - EAYCBM-TY-WF-1P
+
+Image credits: [`docs/img/CREDITS.md`](docs/img/CREDITS.md).
+<br clear="right">
 
 ## Layout
 - `app/` - Android app (Kotlin, Jetpack Compose, single module)
