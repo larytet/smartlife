@@ -62,5 +62,8 @@ class RoutingDeviceController(
         return r
     }
 
+    /** Records a state learned from outside (a device list), unless a command is in flight for that device. */
+    fun seed(state: DeviceState) = states.update { if (it[state.deviceId]?.pending == true) it else it + (state.deviceId to state) }
+
     private fun put(s: DeviceState) = states.update { it + (s.deviceId to s) }
 }

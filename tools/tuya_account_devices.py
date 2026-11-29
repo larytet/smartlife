@@ -49,7 +49,16 @@ class Api:
     def __init__(self, host: str, client_id: str, secret: str) -> None:
         self.host, self.cid, self.secret, self.token = host, client_id, secret, ""
 
+    @staticmethod
+    def canonical_path(path: str) -> str:
+        """Tuya signs the query parameters in alphabetical order, so sort them in the path we send too."""
+        if "?" not in path:
+            return path
+        base, query = path.split("?", 1)
+        return base + "?" + "&".join(sorted(query.split("&")))
+
     def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        path = self.canonical_path(path)
         body_str = "" if not body else json.dumps(body)
         t = str(int(time.time() * 1000))
         to_sign = f"{method}\n{hashlib.sha256(body_str.encode()).hexdigest()}\n\n{path}"

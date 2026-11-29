@@ -2,6 +2,7 @@ package com.smartlife.relay.ui.screens
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -45,9 +48,13 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartlife.relay.AppContainer
 import com.smartlife.relay.data.ble.BleScanner
+import com.smartlife.relay.data.tuya.isSetupHotspot
+import com.smartlife.relay.data.tuya.wifiPermission
 import com.smartlife.relay.domain.PairCandidate
 import com.smartlife.relay.domain.PairingEvent
 import com.smartlife.relay.domain.PairingService
+import com.smartlife.relay.domain.WifiNetwork
+import com.smartlife.relay.domain.WifiScanner
 import com.smartlife.relay.ui.vmFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,12 +63,19 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class PairViewModel(private val service: PairingService, private val ble: BleScanner) : ViewModel() {
+class PairViewModel(
+    private val service: PairingService,
+    private val ble: BleScanner,
+    private val wifi: WifiScanner,
+) : ViewModel() {
     data class Ui(
         val candidates: List<PairCandidate> = emptyList(),
         val scanning: Boolean = false,
         val bleError: String? = null,
         val selected: PairCandidate? = null,
+        val networks: List<WifiNetwork> = emptyList(),
+        val loadingNetworks: Boolean = false,
+        val networksError: String? = null,
         val step: String? = null,
         val percent: Int = 0,
         val failure: String? = null,
@@ -87,7 +101,23 @@ class PairViewModel(private val service: PairingService, private val ble: BleSca
 
     private fun add(c: PairCandidate) = _ui.update { s -> if (s.candidates.any { it.id == c.id }) s else s.copy(candidates = s.candidates + c) }
 
-    fun select(c: PairCandidate?) { _ui.update { it.copy(selected = c, failure = null) } }
+    fun select(c: PairCandidate?) {
+        _ui.update { it.copy(selected = c, failure = null) }
+        if (c != null) loadNetworks()
+    }
+
+    /** Lists nearby 2.4 GHz networks (the only kind a device can join), excluding other devices' setup hotspots. */
+    fun loadNetworks() {
+        viewModelScope.launch {
+            _ui.update { it.copy(loadingNetworks = true, networksError = null) }
+            wifi.scan().fold(
+                onSuccess = { list ->
+                    _ui.update { it.copy(loadingNetworks = false, networks = list.filter { n -> n.is24Ghz && !isSetupHotspot(n.ssid) }) }
+                },
+                onFailure = { e -> _ui.update { it.copy(loadingNetworks = false, networksError = e.message ?: "Could not list Wi-Fi networks") } },
+            )
+        }
+    }
 
     fun pair(ssid: String, password: String) {
         val c = _ui.value.selected ?: return
@@ -110,14 +140,17 @@ class PairViewModel(private val service: PairingService, private val ble: BleSca
 @Composable
 fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
     val context = LocalContext.current
-    val scanner = androidx.compose.runtime.remember { c.bleScanner ?: BleScanner(context.applicationContext as Application) }
+    val scanner = remember { c.bleScanner ?: BleScanner(context.applicationContext as Application) }
     var asked by rememberSaveable { mutableStateOf(false) }
     var recheck by rememberSaveable { mutableIntStateOf(0) }
     // The user can change permissions in system settings; look again whenever the screen is shown.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { recheck++ }
     val scanAllowed = remember(recheck, asked) { scanner.hasPermission() }
     val canConnect = remember(recheck, asked) { scanner.canConnect() }
-    val vm: PairViewModel = viewModel(factory = vmFactory { PairViewModel(c.pairing, scanner) })
+    val wifiAllowed = remember(recheck, asked) {
+        ContextCompat.checkSelfPermission(context, wifiPermission()) == PackageManager.PERMISSION_GRANTED
+    }
+    val vm: PairViewModel = viewModel(factory = vmFactory { PairViewModel(c.pairing, scanner, c.wifi) })
     val ui by vm.ui.collectAsState()
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -141,10 +174,31 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                 ui.step != null -> {
                     Text(ui.step.orEmpty(), modifier = Modifier.testTag("pair-step"))
                     LinearProgressIndicator(progress = { ui.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                    Text("Your phone may briefly leave its normal Wi-Fi while it talks to the device.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 ui.selected != null -> {
                     Text("Wi-Fi for ${ui.selected!!.name}", style = MaterialTheme.typography.titleMedium)
-                    Text("Devices need a 2.4 GHz network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Pick your home network. Devices can only join 2.4 GHz networks.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when {
+                        ui.loadingNetworks -> Text("Looking for networks…", modifier = Modifier.testTag("networks-loading"))
+                        ui.networksError != null -> Text(ui.networksError.orEmpty(), color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("networks-error"))
+                        ui.networks.isEmpty() -> Text("No 2.4 GHz networks found. Type the name below.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("networks-empty"))
+                    }
+                    ui.networks.forEach { n ->
+                        Card(
+                            Modifier.fillMaxWidth().clickable { ssid = n.ssid }.testTag("network-${n.ssid}"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (ssid == n.ssid) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            ),
+                        ) {
+                            Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(n.ssid)
+                                Text("${n.level} dBm", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    TextButton(vm::loadNetworks, enabled = !ui.loadingNetworks, modifier = Modifier.testTag("networks-rescan")) { Text("Rescan networks") }
                     OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ssid"))
                     OutlinedTextField(password, { password = it }, label = { Text("Wi-Fi password") }, singleLine = true,
                         visualTransformation = if (showWifiPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -161,12 +215,22 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                     OutlinedButton({ vm.select(null) }, Modifier.fillMaxWidth()) { Text("Choose another device") }
                 }
                 else -> {
-                    Text("Put the device in pairing mode (hold its button until the light blinks), then scan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Scanning and connecting to devices for Wi-Fi setup needs the nearby-devices permission; Android asks for it when you tap Scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button({ permission.launch(scanner.requiredPermissions()) }, Modifier.fillMaxWidth().testTag("scan"), enabled = !ui.scanning) {
+                    Text("Put the device in setup mode: hold its button until the light blinks slowly (about once every 3 seconds). " +
+                        "It then broadcasts a hotspot named SmartLife-XXXX. Tap Scan to find it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Scanning for devices and joining their setup network needs the nearby-devices permission; Android asks for it when you tap Scan.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button({ permission.launch(scanner.requiredPermissions() + wifiPermission()) }, Modifier.fillMaxWidth().testTag("scan"), enabled = !ui.scanning) {
                         Text(if (ui.scanning) "Scanning…" else "Scan")
                     }
-                    Text("This build lists Bluetooth devices near the phone. It cannot pair them yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Bluetooth devices near the phone are listed too, but only devices in Wi-Fi setup mode can be paired.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (asked && !wifiAllowed) {
+                        PermissionNotice(
+                            "Wi-Fi permission was denied, so setup hotspots and networks can't be listed. " +
+                                "Allow \"Nearby devices\" (or Location on older Android) for this app in system settings.",
+                            tag = "wifi-permission-denied",
+                        )
+                    }
                     if (asked && !scanAllowed) {
                         PermissionNotice(
                             "Bluetooth permission was denied, so nearby devices can't be scanned. " +

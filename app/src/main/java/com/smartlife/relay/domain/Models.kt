@@ -55,12 +55,22 @@ data class DeviceTimer(
 
 data class PairCandidate(val id: String, val name: String, val via: String)
 
+/** A Wi-Fi network seen by the phone. Tuya devices only join 2.4 GHz networks. */
+data class WifiNetwork(val ssid: String, val frequencyMhz: Int, val level: Int) {
+    val is24Ghz: Boolean get() = frequencyMhz in 2400..2500
+}
+
 enum class PairFailure(val message: String) {
     WRONG_WIFI_PASSWORD("The Wi-Fi password was rejected"),
     FIVE_GHZ("This network is 5 GHz; the device needs 2.4 GHz"),
     NOT_IN_PAIRING_MODE("The device is not in pairing mode"),
     TIMEOUT("Pairing timed out"),
     NOT_SUPPORTED("Pairing is not available in this build yet: no Tuya backend is connected"),
+    CLOUD_ERROR("Could not reach the Tuya cloud. Check the internet connection and the project keys"),
+    HOTSPOT_UNAVAILABLE("Could not join the device's setup hotspot. Approve the Android prompt and keep the device blinking slowly"),
+    UNSUPPORTED_FIRMWARE("This device uses a setup scheme the app does not support yet"),
+    SETUP_REJECTED("The device did not accept the Wi-Fi details"),
+    REGISTRATION_TIMEOUT("The device accepted the setup but did not register. Check the Wi-Fi password and that the network is 2.4 GHz"),
 }
 
 sealed interface PairingEvent {
@@ -68,3 +78,9 @@ sealed interface PairingEvent {
     data class Done(val device: Device) : PairingEvent
     data class Failed(val reason: PairFailure) : PairingEvent
 }
+
+/** One line of a device's reported status, already formatted for display. */
+data class ReportItem(val code: String, val label: String, val value: String)
+
+/** The status a device last reported (through the cloud), formatted for display. */
+data class DeviceReport(val items: List<ReportItem>, val fetchedAtMs: Long)

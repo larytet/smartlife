@@ -2,6 +2,9 @@ package com.smartlife.relay.data.fake
 
 import com.smartlife.relay.domain.AuthRepository
 import com.smartlife.relay.domain.Device
+import com.smartlife.relay.domain.DeviceReport
+import com.smartlife.relay.domain.ReportItem
+import com.smartlife.relay.domain.StatusRepository
 import com.smartlife.relay.domain.DeviceState
 import com.smartlife.relay.domain.DeviceTimer
 import com.smartlife.relay.domain.DeviceTransport
@@ -39,7 +42,7 @@ class FakeBackend(
     seedRooms: List<Room> = emptyList(),
     /** Candidates [pair] will accept. Anything else (e.g. a real Bluetooth device) is refused. */
     private val scriptedCandidates: List<PairCandidate> = emptyList(),
-) : AuthRepository, HomeRepository, TimerRepository, PairingService, DeviceTransport {
+) : AuthRepository, HomeRepository, TimerRepository, PairingService, DeviceTransport, StatusRepository {
 
     companion object {
         const val VERIFICATION_CODE = "123456"
@@ -119,6 +122,7 @@ class FakeBackend(
     override fun devices(homeId: String): Flow<List<Device>> = devices
 
     override suspend fun rename(deviceId: String, name: String) {
+        if (name.isBlank()) return
         delay(latencyMs)
         devices.update { list -> list.map { if (it.id == deviceId) it.copy(name = name) else it } }
     }
@@ -140,6 +144,23 @@ class FakeBackend(
         if (!d.online) error("Device is offline")
         relayOn[deviceId] = on
         return on
+    }
+
+    // ---- reported status ----
+    /** Fixed sample readings for the demo fixture's devices; the empty default backend has no devices to report on. */
+    override suspend fun report(deviceId: String): Result<DeviceReport> {
+        delay(latencyMs)
+        val d = devices.value.firstOrNull { it.id == deviceId } ?: return Result.failure(IllegalArgumentException("Unknown device"))
+        if (!d.online) return Result.failure(IllegalStateException("The device is offline"))
+        return Result.success(DeviceReport(listOf(
+            ReportItem("switch", "Relay", if (relayOn[deviceId] == true) "On" else "Off"),
+            ReportItem("cur_power", "Power", "25.4 W"),
+            ReportItem("cur_voltage", "Voltage", "230.1 V"),
+            ReportItem("cur_current", "Current", "120 mA"),
+            ReportItem("add_ele", "Energy used", "1.234 kWh"),
+            ReportItem("temp_value", "Temperature", "27 \u2103"),
+            ReportItem("fault", "Faults", "None"),
+        ), System.currentTimeMillis()))
     }
 
     // ---- timers ----

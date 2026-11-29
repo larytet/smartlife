@@ -48,7 +48,7 @@ fun SettingsScreen(c: AppContainer) {
             }
             Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
             OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
-            Text("Version ${BuildConfig.VERSION_NAME} (demo backend)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Version ${BuildConfig.VERSION_NAME} (${if (BuildConfig.TUYA_CLOUD_ACCESS_ID.isBlank()) "demo backend" else "Tuya cloud"})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

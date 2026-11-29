@@ -47,3 +47,20 @@ interface DeviceTransport {
 interface LanPort : DeviceTransport {
     fun lastSeenMs(deviceId: String): Long?
 }
+
+/** Lists nearby Wi-Fi networks, for picking the home network during pairing. */
+interface WifiScanner {
+    suspend fun scan(): Result<List<WifiNetwork>>
+}
+
+/** What a device last reported: relay state and, for meters, voltage, current, power, energy and temperature. */
+interface StatusRepository {
+    suspend fun report(deviceId: String): Result<DeviceReport>
+}
+
+/** Names shown in the app. Stored on the phone only; nothing is written to the device or to the cloud account. */
+interface NameStore {
+    val names: StateFlow<Map<String, String>>
+    /** A blank or null [name] removes the nickname, so the original name is shown again. */
+    fun set(deviceId: String, name: String?)
+}

@@ -19,6 +19,22 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// Cloud project keys for the "real" flavor, read from the [cloud] section of tuya.toml (gitignored). They are used to
+// request pairing tokens and to list/switch devices, and are compiled into that flavor only: never publish a real build.
+val tuyaCloud: Map<String, String> = run {
+    val f = rootProject.file("tuya.toml")
+    val out = mutableMapOf<String, String>()
+    if (f.exists()) {
+        var inCloud = false
+        f.forEachLine { raw ->
+            val line = raw.trim()
+            if (line.startsWith("[")) inCloud = line == "[cloud]"
+            else if (inCloud) Regex("""(\w+)\s*=\s*"([^"]*)"""").matchEntire(line)?.let { out[it.groupValues[1]] = it.groupValues[2] }
+        }
+    }
+    out
+}
+
 android {
     namespace = "com.smartlife.relay"
     compileSdk = 35
@@ -35,10 +51,24 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProps.getProperty("google.webClientId", "")}\"")
     }
 
-    // "fake" runs entirely on the in-memory backend. A "real" flavor (Tuya SDK) is added once the SDK is wired in.
+    // "fake" runs entirely on the in-memory backend and contains no keys (this is the flavor that may be published).
+    // "real" talks to the Tuya cloud with the project keys from tuya.toml and installs next to "fake".
     flavorDimensions += "backend"
     productFlavors {
-        create("fake") { dimension = "backend" }
+        create("fake") {
+            dimension = "backend"
+            buildConfigField("String", "TUYA_CLOUD_ACCESS_ID", "\"\"")
+            buildConfigField("String", "TUYA_CLOUD_ACCESS_SECRET", "\"\"")
+            buildConfigField("String", "TUYA_CLOUD_REGION", "\"eu\"")
+        }
+        create("real") {
+            dimension = "backend"
+            applicationIdSuffix = ".real"
+            versionNameSuffix = "-real"
+            buildConfigField("String", "TUYA_CLOUD_ACCESS_ID", "\"${tuyaCloud["access_id"] ?: ""}\"")
+            buildConfigField("String", "TUYA_CLOUD_ACCESS_SECRET", "\"${tuyaCloud["access_secret"] ?: ""}\"")
+            buildConfigField("String", "TUYA_CLOUD_REGION", "\"${tuyaCloud["region"] ?: "eu"}\"")
+        }
     }
 
     signingConfigs {
@@ -66,6 +96,12 @@ android {
         compose = true
         buildConfig = true
     }
+    packaging {
+        resources {
+            // The three BouncyCastle jars each ship this OSGi descriptor; it is not needed on Android.
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 dependencies {
@@ -83,6 +119,10 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    // TLS with a pre-shared key, in the server role: Android's own TLS stack does not expose PSK suites.
+    implementation("org.bouncycastle:bctls-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+    implementation("org.bouncycastle:bcutil-jdk18on:1.78.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

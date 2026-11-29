@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,6 +26,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.smartlife.relay.data.ble.BleScanner
 import com.smartlife.relay.data.fake.FakeBackend
+import com.smartlife.relay.data.fake.FakeWifiScanner
+import com.smartlife.relay.data.tuya.wifiPermission
+import com.smartlife.relay.domain.WifiNetwork
+import com.smartlife.relay.domain.WifiScanner
 import com.smartlife.relay.data.google.GoogleAccount
 import com.smartlife.relay.data.google.GoogleSignIn
 import com.smartlife.relay.domain.PairCandidate
@@ -37,8 +45,8 @@ import org.junit.Test
 class AppFlowsTest {
     @get:Rule(order = 0)
     val grant: GrantPermissionRule = GrantPermissionRule.grant(
-        *if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+        *(if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)) + wifiPermission(),
     )
 
     @get:Rule(order = 1)
@@ -50,9 +58,9 @@ class AppFlowsTest {
     private var scenario: ActivityScenario<MainActivity>? = null
 
     /** Starts the app on [backend]. The shipped app starts empty; most tests use the demo fixture. */
-    private fun launchWith(backend: FakeBackend) {
+    private fun launchWith(backend: FakeBackend, wifi: WifiScanner = FakeWifiScanner()) {
         scenario?.close()
-        app.container = AppContainer(backend).also { it.backend.latencyMs = 50 }
+        app.container = AppContainer(backend, wifi = wifi).also { it.backend.latencyMs = 50 }
         scenario = ActivityScenario.launch(MainActivity::class.java)
         rule.waitForIdle()
     }
@@ -315,6 +323,61 @@ class AppFlowsTest {
         waitForTag("candidate-cand-1")
         rule.onAllNodes(hasTestTag("permission-denied")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("names-limited")).assertCountEquals(0)
+    }
+
+    // ---- reported status, long-press rename, Wi-Fi list ----
+    @Test fun openingADeviceShowsItsReportedStatus() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        waitForTag("report-cur_voltage")
+        rule.onNodeWithText("230.1 V").assertIsDisplayed()
+        rule.onNodeWithText("25.4 W").assertIsDisplayed()
+        rule.onNodeWithText("1.234 kWh").assertIsDisplayed()
+        rule.onNodeWithTag("report-updated").assertIsDisplayed()
+    }
+
+    @Test fun anOfflineDeviceExplainsWhyThereIsNoStatus() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-garage").performClick()
+        waitForTag("report-error")
+        rule.onNodeWithText("The device is offline").assertIsDisplayed()
+    }
+
+    @Test fun longPressingTheNameRenamesTheDevice() {
+        signInDemo()
+        rule.onNodeWithTag("device-card-dev-relay").performClick()
+        waitForTag("device-name")
+        rule.onNodeWithTag("device-name").performTouchInput { longClick() }
+        waitForTag("rename-field")
+        typeInto("rename-field", "Boiler")
+        rule.onNodeWithTag("rename-save").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("device-name") and hasText("Boiler")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun wifiNetworksCanBePickedFromTheList() {
+        launchWith(FakeBackend.demo(), FakeWifiScanner(listOf(
+            WifiNetwork("HomeNet", 2437, -40), WifiNetwork("HomeNet5G", 5180, -35), WifiNetwork("SmartLife-AB12", 2437, -50))))
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        waitForTag("network-HomeNet")
+        rule.onAllNodes(hasTestTag("network-HomeNet5G")).assertCountEquals(0)         // 5 GHz cannot be joined by the device
+        rule.onAllNodes(hasTestTag("network-SmartLife-AB12")).assertCountEquals(0)    // another device's hotspot is not a home network
+        rule.onNodeWithTag("network-HomeNet").performClick()
+        rule.onNodeWithTag("ssid").assertTextContains("HomeNet")
+    }
+
+    @Test fun withoutAnyNetworksTheNameCanStillBeTyped() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        waitForTag("networks-empty")
+        typeInto("ssid", "MyNetwork")
+        rule.onNodeWithTag("pair-start").assertIsEnabled()
     }
 
     // ---- settings ----
