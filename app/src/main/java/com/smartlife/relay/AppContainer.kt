@@ -39,6 +39,8 @@ class AppContainer(
     /** Where the project keys for pairing are kept; null hides that part of Settings. */
     val pairingKeys: PairingKeys? = null,
     val canPair: Boolean = true,
+    /** Shows the Development section in Settings. */
+    val developerOptions: Boolean = false,
 ) {
     val devices: DeviceController = devices ?: RoutingDeviceController(
         cloud = backend,

@@ -1,5 +1,6 @@
 package com.smartlife.relay.data.shared
 
+import com.smartlife.relay.data.dev.PacketLog
 import com.smartlife.relay.data.tuya.FrameException
 import com.smartlife.relay.data.tuya.V35Frame
 import kotlinx.serialization.json.Json
@@ -78,7 +79,9 @@ object Lan35 {
                 s.soTimeout = left
                 val p = DatagramPacket(buf, buf.size)
                 try { s.receive(p) } catch (_: SocketTimeoutException) { break }
-                val info = runCatching { jsonOf(V35Frame.parse(p.data.copyOf(p.length), DISCOVERY_KEY).plaintext) }.getOrNull() ?: continue
+                val parsed = runCatching { V35Frame.parse(p.data.copyOf(p.length), DISCOVERY_KEY) }.getOrNull() ?: continue
+                PacketLog.record(false, "${p.address.hostAddress} (broadcast)", parsed.type, parsed.sequence, p.length, parsed.plaintext)
+                val info = jsonOf(parsed.plaintext) ?: continue
                 val id = info["gwId"]?.jsonPrimitive?.content ?: continue
                 onHeard(id)
                 if (id in wanted) found[id] = info["ip"]?.jsonPrimitive?.content ?: p.address.hostAddress.orEmpty()
@@ -88,7 +91,7 @@ object Lan35 {
     }
 
     /** One TCP connection with a negotiated session. Close it when done. */
-    class Link private constructor(private val socket: Socket, private val sessionKey: ByteArray) : AutoCloseable {
+    class Link private constructor(private val socket: Socket, private val sessionKey: ByteArray, private val peer: String = "") : AutoCloseable {
         private val input = DataInputStream(socket.getInputStream())
         private var seq = 1
 
@@ -103,13 +106,18 @@ object Lan35 {
         }
 
         private fun send(cmd: Int, payload: ByteArray, key: ByteArray) {
-            socket.getOutputStream().apply { write(V35Frame.serialize(seq++, cmd, payload, key)); flush() }
+            val frame = V35Frame.serialize(seq, cmd, payload, key)
+            PacketLog.record(true, peer, cmd, seq, frame.size, payload)
+            seq++
+            socket.getOutputStream().apply { write(frame); flush() }
         }
 
         private fun readFrame(key: ByteArray): V35Frame.Parsed {
             val head = ByteArray(V35Frame.HEAD_LEN).also(input::readFully)
             val rest = ByteArray(V35Frame.totalLength(head) - head.size).also(input::readFully)
-            return V35Frame.parse(head + rest, key)
+            val parsed = V35Frame.parse(head + rest, key)
+            PacketLog.record(false, peer, parsed.type, parsed.sequence, head.size + rest.size, parsed.plaintext)
+            return parsed
         }
 
         fun status(id: String): Map<String, kotlinx.serialization.json.JsonElement> {
@@ -134,7 +142,7 @@ object Lan35 {
                     socket.connect(InetSocketAddress(host, port), timeoutMs)
                     socket.soTimeout = timeoutMs
                     socket.tcpNoDelay = true
-                    val tmp = Link(socket, key)
+                    val tmp = Link(socket, key, host)
                     val randA = ByteArray(16).also(random::nextBytes)
                     tmp.send(CMD_START, randA, key)
                     var reply = tmp.readFrame(key)
@@ -147,7 +155,7 @@ object Lan35 {
                         throw FrameException("The device did not prove it knows the key; the shared key is wrong or outdated")
                     }
                     tmp.send(CMD_FINISH, hmac(key, randB), key)
-                    return Link(socket, sessionKey(key, randA, randB)).also { it.seq = tmp.seq }
+                    return Link(socket, sessionKey(key, randA, randB), host).also { it.seq = tmp.seq }
                 } catch (e: Exception) {
                     socket.close(); throw e
                 }

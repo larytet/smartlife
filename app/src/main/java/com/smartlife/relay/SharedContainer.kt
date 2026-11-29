@@ -7,6 +7,7 @@ import com.smartlife.relay.data.shared.LanDirectory
 import com.smartlife.relay.data.shared.LanStatusRepository
 import com.smartlife.relay.data.shared.LanTransport
 import com.smartlife.relay.data.shared.NoCloud
+import com.smartlife.relay.data.dev.PacketLog
 import com.smartlife.relay.data.shared.KeyedPairing
 import com.smartlife.relay.data.shared.KeystorePairingKeys
 import com.smartlife.relay.data.shared.PairingKeys
@@ -35,6 +36,10 @@ object SharedContainer {
         keys: PairingKeys = KeystorePairingKeys(
             context, CloudConfig(BuildConfig.TUYA_CLOUD_ACCESS_ID, BuildConfig.TUYA_CLOUD_ACCESS_SECRET, BuildConfig.TUYA_CLOUD_REGION)),
     ): AppContainer {
+        val devPrefs = context.applicationContext.getSharedPreferences("developer", Context.MODE_PRIVATE)
+        PacketLog.restore(devPrefs.getBoolean("log_packets", false))
+        PacketLog.persist = { devPrefs.edit().putBoolean("log_packets", it).apply() }
+        PacketLog.sink = { android.util.Log.d("SmartLifePackets", it) }
         val wifi = AndroidWifiScanner(context)
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val dir = LanDirectory(store, refreshKey = { id ->
@@ -58,6 +63,7 @@ object SharedContainer {
             pairing = KeyedPairing(keys, store, { TuyaCloudClient(it) }, AndroidHotspotConnector(context), wifi),
             wifi = wifi,
             pairingKeys = keys,
+            developerOptions = true,
             status = LanStatusRepository(dir),
             devices = controller,
             canRemoveDevices = true,

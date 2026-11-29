@@ -1,5 +1,6 @@
 package com.smartlife.relay.data.tuya
 
+import com.smartlife.relay.data.dev.PacketLog
 import com.smartlife.relay.domain.PairFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,6 +59,7 @@ class ApProvisioner(
                 } catch (e: SocketTimeoutException) {
                     continue
                 }
+                PacketLog.note("<- setup broadcast from ${packet.address.hostAddress}, ${packet.length} bytes")
                 val info = decodeBroadcast(packet.data.copyOf(packet.length)) ?: continue
                 return@withContext Discovery(
                     address = packet.address.hostAddress ?: info["ip"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -95,7 +97,9 @@ class ApProvisioner(
                     throw ProvisionException(PairFailure.UNSUPPORTED_FIRMWARE, "TLS handshake with the device failed: ${e.message}", e)
                 }
                 try {
-                    tls.outputStream.write(V35Frame.serialize(1, V35Frame.TYPE_AP_CONFIG, V35Frame.configPlaintext(ssid, password, token)))
+                    val config = V35Frame.configPlaintext(ssid, password, token)
+                    PacketLog.record(true, "${device.address} (setup)", V35Frame.TYPE_AP_CONFIG, 1, config.size, config)
+                    tls.outputStream.write(V35Frame.serialize(1, V35Frame.TYPE_AP_CONFIG, config))
                     tls.outputStream.flush()
                     readReplies(socket, tls.inputStream)
                 } finally {
@@ -124,6 +128,7 @@ class ApProvisioner(
             }
             val parsed = V35Frame.parse(frame)
             val payload = V35Frame.decodeDevicePayload(parsed.plaintext)
+            PacketLog.record(false, "setup device", parsed.type, parsed.sequence, frame.size, parsed.plaintext)
             android.util.Log.d("SmartLifePair", "device frame type=0x${parsed.type.toString(16)} code=${payload.code} ${payload.json?.let(V35Frame::redact).orEmpty()}")
             frames += ModuleFrame(parsed.type, payload.code, payload.json)
             if (parsed.type == V35Frame.TYPE_AP_CONFIG) break

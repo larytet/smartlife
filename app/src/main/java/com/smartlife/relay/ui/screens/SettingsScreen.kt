@@ -13,6 +13,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -31,7 +35,7 @@ fun SettingsScreen(c: AppContainer) {
     val session by c.auth.session.collectAsState()
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineSmall)
             Text("Theme", style = MaterialTheme.typography.titleMedium)
             ThemeMode.entries.forEach { m ->
@@ -48,6 +52,7 @@ fun SettingsScreen(c: AppContainer) {
                 Switch(lan, { c.lanEnabled.value = it }, modifier = Modifier.testTag("lan-switch"))
             }
             c.pairingKeys?.let { PairingKeysSection(it) }
+            if (c.developerOptions) DevelopmentSection()
             if (c.pairingKeys == null) {
                 Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
                 OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
@@ -93,6 +98,41 @@ private fun PairingKeysSection(keys: com.smartlife.relay.data.shared.PairingKeys
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("keys-region"))
             androidx.compose.material3.Button({ keys.save(com.smartlife.relay.data.tuya.CloudConfig(id, secret, region.ifBlank { "eu" })); id = ""; secret = "" },
                 enabled = id.isNotBlank() && secret.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("keys-save")) { Text("Use these keys") }
+        }
+    }
+}
+
+/** Packet logging for debugging. Off by default; see [PacketLog]. */
+@Composable
+private fun DevelopmentSection() {
+    val on by com.smartlife.relay.data.dev.PacketLog.enabled.collectAsState()
+    val entries by com.smartlife.relay.data.dev.PacketLog.entries.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showing by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US) }
+    val text = entries.joinToString("\n") { "${fmt.format(java.util.Date(it.timeMs))} ${it.text}" }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Development", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Log packets")
+                Text("Records what is sent to and received from devices (decrypted; Wi-Fi details, tokens and keys are masked). Also written to Logcat as SmartLifePackets.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(on, { com.smartlife.relay.data.dev.PacketLog.setEnabled(it) }, modifier = Modifier.testTag("dev-log-switch"))
+        }
+        if (on || entries.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ showing = !showing }, modifier = Modifier.testTag("dev-log-show")) { Text(if (showing) "Hide log" else "Show log (${entries.size})") }
+            OutlinedButton({
+                (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("SmartLife packet log", text))
+            }, enabled = entries.isNotEmpty(), modifier = Modifier.testTag("dev-log-copy")) { Text("Copy") }
+            OutlinedButton({ com.smartlife.relay.data.dev.PacketLog.clear() }, enabled = entries.isNotEmpty()) { Text("Clear") }
+        }
+        if (showing) androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(text.ifEmpty { "Nothing recorded yet." }, style = MaterialTheme.typography.bodySmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("dev-log-text"))
         }
     }
 }
