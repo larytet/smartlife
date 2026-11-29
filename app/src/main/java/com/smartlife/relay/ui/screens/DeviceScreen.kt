@@ -115,6 +115,8 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
     val report by vm.report.collectAsState()
     var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    // Only one section (status, timers or share) is open at a time.
+    var openSection by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Show the reported status when the page opens and keep it fresh while it is visible.
     LaunchedEffect(id) {
@@ -160,12 +162,12 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
                 Text(if (st?.on == true) "On" else "Off", style = MaterialTheme.typography.headlineMedium)
                 st?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("detail-error")) }
 
-                Section("Status", "status") { ReportBody(report, onRefresh = vm::refresh) }
-                Section("Timers", "timers") {
+                Section("Status", "status", openSection == "status", { openSection = if (it) "status" else null }) { ReportBody(report, onRefresh = vm::refresh) }
+                Section("Timers", "timers", openSection == "timers", { openSection = if (it) "timers" else null }) {
                     Text("Countdowns, daily and weekly schedules.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button({ onTimers(id) }, Modifier.fillMaxWidth().testTag("open-timers")) { Text("Open timers and schedules") }
                 }
-                c.sharing?.let { sharing -> Section("Share device", "share") { ShareContent(sharing, id) } }
+                c.sharing?.let { sharing -> Section("Share device", "share", openSection == "share", { openSection = if (it) "share" else null }) { ShareContent(sharing, id) } }
             }
         }
     }
@@ -201,13 +203,12 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
     }
 }
 
-/** A card whose header toggles its body. Collapsed by default; nothing inside is composed (or loaded) until opened. */
+/** A card whose header toggles its body (state is held by the caller so only one is open). Collapsed by default; nothing inside is composed (or loaded) until opened. */
 @Composable
-private fun Section(title: String, tag: String, body: @Composable ColumnScope.() -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun Section(title: String, tag: String, open: Boolean, onToggle: (Boolean) -> Unit, body: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth().testTag("section-$tag"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column {
-            Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(16.dp).testTag("section-$tag-header"), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { onToggle(!open) }.padding(16.dp).testTag("section-$tag-header"), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Icon(if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (open) "Collapse $title" else "Expand $title")
             }
