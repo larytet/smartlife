@@ -47,8 +47,8 @@ android {
         applicationId = "com.smartlife.relay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // OAuth "Web application" client ID of the Google Cloud project; empty hides Google sign-in.
         // Read from local.properties (gitignored): google.webClientId=...

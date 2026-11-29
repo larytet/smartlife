@@ -44,7 +44,7 @@ object SharedContainer {
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val dir = LanDirectory(store, refreshKey = { id ->
             keys.config.value?.let { cfg -> TuyaCloudClient(cfg).devices().firstOrNull { it.id == id }?.localKey }
-        }, log = { android.util.Log.d("SmartLifeLan", it) }, whileListening = { listen ->
+        }, log = { android.util.Log.d("SmartLifeLan", it) }, probeHosts = { com.smartlife.relay.data.shared.LanProbe.hosts() }, whileListening = { listen ->
             // Some phones drop incoming broadcasts unless an app holds the multicast lock.
             val lock = wm.createMulticastLock("smartlife-lan").apply { setReferenceCounted(false); acquire() }
             try { listen() } finally { lock.release() }

@@ -42,7 +42,7 @@ class ApPairingService(
     private val registrationWaitMs: Long = 120_000,
     private val pollMs: Long = 5_000,
     private val settleMs: Long = 3_000,
-    private val scanRounds: Int = 12,
+    private val scanRounds: Int = 24,
     private val scanDelayMs: Long = 2_500,
 ) : PairingService {
 

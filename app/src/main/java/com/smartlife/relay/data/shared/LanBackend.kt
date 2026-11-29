@@ -40,6 +40,8 @@ class LanDirectory(
     private val whileListening: (() -> Map<String, String>) -> Map<String, String> = { it() },
     /** Looks up the device's current key (from the cloud, when keys are set); a stale saved key is replaced by it. */
     private val refreshKey: suspend (String) -> String? = { null },
+    /** Addresses to try when no broadcast was heard: the devices that accept local connections on this network. */
+    private val probeHosts: () -> List<String> = { emptyList() },
 ) {
     private val hosts = ConcurrentHashMap<String, String>()
     private val heard = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -58,7 +60,7 @@ class LanDirectory(
                 hosts.remove(id)
                 heard.clear()
                 val found = whileListening { discover(setOf(id)) ?: Lan35.discover(setOf(id), onHeard = { heard += it }) }
-                val host = found[id] ?: run {
+                val host = found[id] ?: probe(dev.localKey)?.also { log("found $id at $it by probing the network") } ?: run {
                     log("discovery: heard ${heard.size} device(s), none was $id")
                     error("Device not found on this Wi-Fi network (heard ${heard.size} Tuya device${if (heard.size == 1) "" else "s"}, " +
                         "none of them this one). Is the phone on the same Wi-Fi as the device?")
@@ -80,6 +82,12 @@ class LanDirectory(
         }
         lastError = result.exceptionOrNull()?.let { it.message ?: "Could not reach the device" }
         result.getOrThrow()
+    }
+
+    /** The first address that accepts a session with the device's key, for devices that send no discovery broadcast. */
+    private fun probe(localKey: String): String? = probeHosts().firstOrNull { host ->
+        runCatching { open(host, localKey).close() }
+            .onFailure { log("probe $host: ${it.javaClass.simpleName}: ${it.message}") }.isSuccess
     }
 
     private class Holder<T>(val value: T)
@@ -181,6 +189,29 @@ class KeyedPairing(
                 store.put(SharedDevice(event.device.id, key, event.device.name))
             }
             emit(event)
+        }
+    }
+}
+
+/** Finds the addresses on the phone's own Wi-Fi subnet that accept TCP connections on Tuya's local-control port. */
+object LanProbe {
+    fun hosts(port: Int = 6668, timeoutMs: Int = 600): List<String> {
+        val mine = java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && it.name.startsWith("wlan") }
+            .flatMap { it.interfaceAddresses }
+            .firstOrNull { it.address is java.net.Inet4Address } ?: return emptyList()
+        val ip = mine.address.address                 // the subnet is taken as the /24 around the phone, however wide the mask is
+        val candidates = (1..254).map { n -> "${ip[0].toInt() and 255}.${ip[1].toInt() and 255}.${ip[2].toInt() and 255}.$n" }
+            .filter { it != mine.address.hostAddress }
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(64)
+        try {
+            return candidates.map { host ->
+                pool.submit<String?> {
+                    runCatching { java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), timeoutMs); host } }.getOrNull()
+                }
+            }.mapNotNull { it.get() }
+        } finally {
+            pool.shutdownNow()
         }
     }
 }

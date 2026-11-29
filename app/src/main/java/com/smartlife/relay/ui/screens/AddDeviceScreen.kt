@@ -250,7 +250,7 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                     val pairable = ui.candidates.filter { it.canPair }
                     val bluetooth = ui.candidates.filterNot { it.canPair }
                     if (ui.scanning && pairable.isEmpty()) {
-                        Text("Looking for the device's SmartLife-XXXX hotspot… If it does not appear within about 30 seconds, hold the device's " +
+                        Text("Looking for the device's SmartLife-XXXX hotspot… The scan runs for about two minutes. If it does not appear, hold the device's " +
                             "button until the light blinks slowly (once every 3 seconds), and check that location is switched on for Wi-Fi scanning.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("no-hotspot-hint"))
                     }

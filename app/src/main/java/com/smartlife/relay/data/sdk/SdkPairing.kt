@@ -125,9 +125,11 @@ class SdkPairing(
 
     private fun bluetoothCandidates(): Flow<PairCandidate> = callbackFlow {
         val operator = ThingHomeSdk.getBleOperator()
-        operator.startLeScan(60_000, ScanType.SINGLE, object : BleScanResponse {
+        android.util.Log.d("SmartLifePair", "bluetooth scan: supported=${operator.isBleSupported}, on=${operator.isBluetoothOpened}")
+        operator.startLeScan(120_000, ScanType.SINGLE, object : BleScanResponse {
             override fun onResult(bean: ScanDeviceBean?) {
                 val b = bean ?: return
+                android.util.Log.d("SmartLifePair", "bluetooth found: name=${b.name} uuid=${b.uuid?.takeLast(4)} product=${b.productId} bound=${b.isbind} type=${b.deviceType} rssi=${b.rssi}")
                 val id = b.uuid?.takeIf { it.isNotBlank() } ?: return
                 if (b.isbind) return
                 bleDevices[id] = b
@@ -149,7 +151,10 @@ class SdkPairing(
             val homeId = cloud.homeId()
             runCatching { ThingHomeSdk.getBleOperator().stopLeScan() }
             emit(PairingEvent.Progress("Setting the device up over Bluetooth (up to two minutes)", 30))
+            // The constructor only remembers the scan result. The SDK reads uuid itself and crashes on an empty one.
             val bean = MultiModeActivatorBean(scan).apply {
+                uuid = scan.uuid; mac = scan.mac; address = scan.address; deviceType = scan.deviceType; flag = scan.flag
+                productId = scan.productId
                 this.homeId = homeId; this.ssid = ssid; this.pwd = password; this.token = token; timeout = 120_000
             }
             val result = suspendCancellableCoroutine<Result<DeviceBean>> { c ->
