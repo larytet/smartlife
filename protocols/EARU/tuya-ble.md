@@ -50,9 +50,12 @@ One primary service, three characteristics, all vendor specific:
 | `00000002-0000-1001-8001-00805f9b07d0` | notify (has a CCCD) | device to phone |
 | `00000003-0000-1001-8001-00805f9b07d0` | read | UNKNOWN purpose; reads as **empty (0 bytes)** while unpaired (OBSERVED) |
 
-**Difference from the reference**: `ha_tuya_ble` uses service `0xA201` and characteristics `0x2B11` (write) and `0x2B10`
-(notify). This module uses the newer `0xFD50` service with `0000000N-0000-1001-8001-00805f9b07d0` characteristics. The
-framing below may or may not carry over unchanged. Verify before relying on it.
+**Which protocol variant this is.** `ha_tuya_ble` (section 2) uses service `0xA201` and characteristics `0x2B11`/`0x2B10`.
+This module instead matches the **newer variant implemented in Tuya's own device-side firmware** (section 6): service
+`0xFD50`, advertisement carrying the 16-character product key, scan response carrying the name, the company ID `0x07D0`
+and an encrypted BLE ID. So **section 6 is the relevant specification for this module, and the encryption-mode and key
+details of section 2.3 probably do not apply to it.** The record layout (frame header, CRC-16, AES-CBC, chunking) is
+shared by both.
 
 ## 2. Framing (REFERENCE)
 
@@ -143,15 +146,27 @@ switch is a bool data point. **Which data point id the EARU module uses is UNKNO
 
 ## 4. What is needed to actually talk to the module
 
-The device-info request is encrypted with a key derived from `local_key`, and the pair request needs the `uuid` and
-`device_id`. The reference library gets all three from the Tuya cloud for the owning account. They are **not** in the BLE
-advertisement. Therefore:
+**Verified answer (from Tuya's device firmware, section 6): yes, a per-device secret is required, and a random or
+placeholder key cannot work.**
 
-- Without those credentials the module will not answer a correctly keyed device-info request. Whether it answers an
-  incorrectly keyed one with anything useful is UNKNOWN.
-- Putting new Wi-Fi credentials (SSID, password, registration token) onto a combo module is a **different** message set
-  that this reference does **not** contain. Its format is UNKNOWN. The EZ-mode (UDP) and AP-mode paths are separate and
-  also not covered here.
+- The first request must itself be encrypted with `key_11 = MD5(auth_key || BLE_ID || IV)`. The module checks the
+  encryption mode and CRC and **silently drops** anything that does not decrypt correctly. This matches what was observed:
+  no reply and no disconnect.
+- `auth_key` is a 32-byte secret burned into the module at the factory. It is **not** in the advertisement and is **not**
+  the cloud project's Access ID/Secret. It is held by Tuya's cloud; the official app obtains it for the signed-in user.
+  Whether a third-party project can obtain it through the public OpenAPI is **not established** and nothing found so
+  far suggests it can.
+- The cloud pairing token (the third value in the credentials message) is a separate credential. It does not help the
+  BLE handshake.
+- The `local_key`, `uuid` and `device_id` of an **already activated** device are available from the cloud project once the
+  account is linked (done for two other devices on this account), but they unlock the post-activation control path, not
+  provisioning of a new module.
+
+Consequences:
+- Provisioning this module **over Bluetooth** needs its `auth_key`. Until that is obtained, the BLE route is closed.
+- Routes that do **not** use a per-device secret are EZ mode (UDP broadcast, verified in the open-source tuya-convert
+  `smartconfig` code) and AP mode (not verified). They need only the cloud pairing token and Wi-Fi details, and EZ needs a
+  2.4 GHz sender.
 
 ## 5. Test plan on the laptop (no phone)
 
@@ -195,3 +210,58 @@ runs its 19 self-consistency tests. The tool has no pair or data-point command o
 
 The module only advertises while it is in pairing mode (it stops after a few minutes), and BlueZ forgets an unpaired
 device about 30 seconds after its last advertisement. Put the module back into pairing mode before each run.
+
+## 6. Provisioning protocol of the 0xFD50 variant (SOURCE: Tuya device firmware, Apache-2.0)
+
+Source: `tuya/agentic-kit`, `modules/tuya-ble/` (`tuya_ble_prov.c` and `CONTEXT.md`), the device side of the exchange.
+Status: **read from source, not yet run against the EARU module** (that needs `auth_key`). The advertisement observed in
+section 1 matches this firmware's description, which is why it is believed to apply.
+
+### 6.1 Advertising (matches section 1)
+
+| Packet | Content |
+|---|---|
+| Advertising data | flags, service `0xFD50`, the 16-character **product key** (here `key7mapd9sdpyyf9`) |
+| Scan response | encrypted BLE ID, device name, company ID `0x07D0`, capability bytes |
+
+### 6.2 Packet and frame
+
+```
+Packet = [encryption mode (1)] [IV (16)] [AES-128-CBC( Frame )]       (mode 0x00 has no IV and no encryption)
+Frame  = sn (4) | ack_sn (4) | cmd (2) | data_len (2) | data | crc16 (2)    (big-endian, CRC-16/MODBUS over header+data)
+```
+
+- Encryption modes: `0x00` none, `0x0B` key_11, `0x0C` key_12. Anything else is dropped.
+- CBC padding: sender pads only a frame that is not block-aligned; the receiver locates the CRC from `data_len` and
+  ignores trailing bytes.
+- `sn` must be non-zero and strictly increasing, or the frame is dropped as a replay.
+- Chunking over GATT uses the same `packet number | length | version | data` scheme as section 2.1, default 20 bytes.
+
+### 6.3 Keys (all need `auth_key`)
+
+```
+BLE_ID   = 16 bytes derived from the module's uuid (used directly if 16 chars, compressed if 20)
+key_11   = MD5( auth_key || BLE_ID || IV_of_the_packet )          IV doubles as the app's "server_rand"
+key_12   = MD5( key_11 || pair_rand )                              pair_rand = 6 bytes chosen by the module
+```
+
+### 6.4 Command sequence
+
+| Step | cmd | Mode | Detail |
+|---|---|---|---|
+| 1 device info request | `0x0000` | **must be `0x0B`** | data starts with the app's maximum packet size, 2 bytes big-endian, range 20 up to the module's buffer. Otherwise dropped. |
+| 1 reply | `0x0000` | `0x0B` | contains protocol version, `pair_rand` at bytes 6 to 11, a register key = AES-ECB(`auth_key` first 16 bytes, server_rand) at bytes 14 to 29, radio capability, BLE ID length and capability tail. |
+| 2 pair request | `0x0001` | `0x0C` | data is the 16-byte BLE ID, which must equal the module's. Reply is 1 byte, `0` on success. After a success the module also sends net status `0x001E`. |
+| 3 Wi-Fi credentials | `0x0021` (direct) or `0x801B` (transparent) | `0x0C`, only after pairing | JSON `{"ssid": "...", "pwd": "...", "token": "..."}`. The token is at most 16 characters, SSID and password have length limits, and all three must be non-empty strings (the password may be empty). |
+| optional Wi-Fi list | `0x801E` big-data, subcommand `0x0003` | `0x0C` | the module scans and returns nearby networks as JSON `ssid`, `rssi`, `sec`. This is what a phone app uses to offer a network list. |
+| optional status | `0x801E`, subcommand `0x0004` | `0x0C` | returns a fixed `{"type":1,"stage":0,"status":0}`. It is not live join progress. |
+
+After step 3 the module joins Wi-Fi and activates against the cloud using the token. The firmware's own documentation says
+the credentials callback firing is not proof that the Wi-Fi join or the activation succeeded.
+
+### 6.5 Why the earlier probe got no answer
+
+`tools/tuya_ble_probe.py` sent a frame with security flag `0x04` and a placeholder login key, which is the other
+variant's scheme. For this module the first request must use mode `0x0B` and `key_11`, so the module dropped it silently.
+Both explanations give the same observation, so that test cannot tell the variants apart. Do not read the silence as proof
+that the framing in section 2 is right.
