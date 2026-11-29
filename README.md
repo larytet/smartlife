@@ -2,8 +2,8 @@
 
 Home-automation app similar to Tuya Smart Life. Controls Tuya WiFi devices (first target: a WiFi relay).
 
-**Status:** one Android build, with no keys, devices, addresses or accounts inside. Devices come from **share codes**
-(QR or pasted text) or from **pairing** with your Tuya project keys typed in once (Settings; stored encrypted). Control
+**Status:** one Android build with no devices, addresses or accounts inside. Devices come from **share codes**
+(QR or pasted text) or from **pairing** with Tuya project keys (a compiled-in default, replaceable in Settings). Control
 is over the local network (protocol 3.5, `protocols/EARU/lan-3.5.md`), not the Tuya cloud. LAN control is unit-tested
 against a stand-in device and not yet confirmed on a real relay.
 
@@ -66,20 +66,22 @@ on hardware.
 
 ### Do I need a Tuya account?
 - **Using the app: no sign-in at all**, and no keys are needed to control devices or to import shared ones.
+- **Pairing in the app:** the APK comes with the developer's Access ID and Access Secret built in (from `tuya.toml`),
+  so the user does nothing. They can be replaced with your own in Settings > Adding new devices.
 - **Setting up:** a free Tuya developer account and cloud project (steps 1 and 2), plus **one** Smart Life account linked
   to it with a one-time QR scan (step 3). Activating a device registers it in the cloud under that account, which is why
   the pairing token is issued for it. After that the account is never used interactively.
 - Only flashing different firmware on the device avoids Tuya's cloud completely; that is not covered here.
 
 ## Android app
-A single build (app id `com.smartlife.relay`, name SmartLife). Nothing secret is compiled in, so the APK can be published.
+A single build (app id `com.smartlife.relay`, name SmartLife). The Tuya project keys from `tuya.toml` `[cloud]` are compiled in as the default for setting up new devices, so **an APK built on a machine with `tuya.toml` must not be published** (without that file the keys are empty and the app asks for them). Settings can replace them with your own, stored encrypted.
 
 - **Devices** are held on the phone, encrypted with an Android Keystore key. They arrive by pairing or by a share code.
 - **Share:** open a device, expand *Share device* for a QR code and a copyable code (`SL1-XXXXX-...`, case-insensitive,
   with a checksum). On another phone, *Add* takes a pasted code or a scanned QR. The code holds the device id, its LAN
   key and a name, and nothing else; whoever has it can switch the device from the same Wi-Fi network.
-- **Pairing** needs your Tuya project's Access ID and Secret (not your account password): enter them once under
-  *Settings > Adding new devices*. They are stored encrypted and used only for setup, never for control. **Add** then
+- **Pairing** needs a Tuya project's Access ID and Secret (not your account password): the built-in default, or your own
+  entered under *Settings > Adding new devices* (stored encrypted). Used only for setup, never for control. **Add** then
   finds the `SmartLife-XXXX` hotspot, lists nearby 2.4 GHz networks, joins the hotspot (Android asks you to approve it),
   sends the details, waits for the device to register and keeps its local key on the phone. Needs Android 10+ and the
   nearby-devices (or location) permission.
