@@ -1,7 +1,10 @@
 # EARU module: AP-mode Wi-Fi provisioning
 
-Status: **specification read from Tuya's official open-source device-side code; no packet has been sent to the EARU
-module yet.** Nothing here is run or tested in this repository.
+Status: **verified working on the EARU module (2026-11-29).** `tools/tuya_ap.py --send` joined the module's setup
+hotspot, completed the TLS-PSK handshake (as the TLS server), sent the Wi-Fi details and pairing token, and the module
+activated and registered in the linked cloud account about a minute later; the relay then switched on and off through
+the cloud API. The specification below comes from Tuya's official open-source device-side code and was confirmed
+against the module where noted.
 
 Sources (Apache-2.0, Tuya): `tuya/TuyaOpen`, `src/tuya_service/netmgr/src/ap_netcfg.c`; `tuya/TuyaOpen-Core`,
 `iot-core/protocol/tuya_protocol.h`; `tuya/tuya-iotos-embeded-sdk-wifi-ble-bk7231n`, `sdk/include/lan_protocol.h`;
@@ -74,6 +77,17 @@ Constants (all public, from the source):
 - Other frame types seen in the same header: `0x16` get device info, `0x17` set device schema, `0x18` set time,
   `0x19` set activation info.
 
+## Verified result of a real run
+
+- The config frame (type `0x14`, bare JSON, token group = region + token + key) was accepted. Before its answer the
+  module sent frames of type `0x1e` with return code 0, which are network-config status reports (`reqType`
+  `netcfg_stat_rpt` in the reference), not errors.
+- `apConfigType 3` did not need a different procedure from the reference's type 1 for this exchange.
+- After the exchange the module left AP mode, joined the Wi-Fi network, activated, and appeared in the project's device
+  list with a 16-character local key. Total time from sending to appearing: about one minute.
+- The device's `uuid` equals the `gwId` it broadcast, which is how a new cloud device is matched to the module just
+  provisioned.
+
 ## Unknowns
 
 1. ~~Which firmware generation.~~ Resolved: the broadcast says `version 3.5`. What is still unknown is what
@@ -81,7 +95,7 @@ Constants (all public, from the source):
 2. ~~The exact AES-GCM details.~~ Resolved for the broadcast frame (decoded with the documented layout). Which TLS-PSK
    cipher suite the module offers is recorded when `tools/tuya_ap.py --diagnose` or a failed `--send` prints its
    ClientHello. Whether the module accepts the config frame is not yet known.
-3. Whether the module's firmware has AP mode enabled in the same way as the open reference code.
+3. ~~Whether the module's firmware has AP mode enabled in the same way as the open reference code.~~ Resolved: it does.
 
 ## What the sender machine has to do
 
