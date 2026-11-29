@@ -226,7 +226,7 @@ def main() -> None:
     device = wait_for_device(cloud, args.wait)
     if not device:
         sys.exit("The module did not appear in the account in time. Check the Wi-Fi name, password and band (2.4 GHz).")
-    print("\nPaired:", device.get("name"), "| id", str(device.get("devId"))[:4] + "…", "| local key", "yes" if device.get("localKey") else "no")
+    print("\nPaired:", device.get("name"), "| id", str(device.get("id") or device.get("devId"))[:4] + "…", "| local key", "yes" if device.get("localKey") else "no")
     if args.output:
         fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as out:

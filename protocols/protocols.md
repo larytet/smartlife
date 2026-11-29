@@ -84,7 +84,7 @@ Phone                              Cloud                                    Modu
 | Wi-Fi token | `s.m.gw.token.create` v1.0, form field `gid` = home id | `{"timeZone":"+02:00"}` | `{"token":"<8>","secret":"<4>"}`; the module gets `region(2) + token + secret` (14 characters, for example `WE` + 8 + 4) |
 | **Keys** | `m.thing.device.auth.key.get` v3.0 | `{"mac":"","uuid":"<16 chars>"}` | `{"encryptedAuthKey":"<32 hex>","random":"<32 hex>"}` |
 | Server config | `smartlife.m.device.security.config` v1.0 | `{"securityLevel":0}` | `{"code":"WE-PROD","pub":1,"url0":"h3-we.iot-dns.com"}` (the `reg` object of message 5) |
-| Result | `smartlife.m.device.list.token` v5.0 | `{"token":"<8>"}` | `{}` until the device registers, then `{"errorDevices":[],"successDevices":[{...}]}` |
+| Result | `smartlife.m.device.list.token` v5.0 | `{"token":"<8>"}` | `{}` until the device registers, then `{"errorDevices":[],"successDevices":[{...}]}`; a device has `id`, `uuid`, `name`, `localKey`, `productId`, `isOnline`, `activeTime`, `ip`, `pv`, `uid` |
 
 `encryptedAuthKey` is **used directly as the 16-byte AES key** (`key11`), and `random` as the IV of the first message. Despite the
 name, the app never decrypts it: the cloud has already derived the key the module expects. (**OBSERVED**: the key decrypts the
@@ -243,6 +243,7 @@ GATT notification (84 bytes): `0051200c909192939495969798999a9b9c9d9e9fcbb925de7
 
 ### 2.7 Verification
 
+- **Run from a laptop** (`tools/tuya_ble_pair.py`, BlueZ, 2026-11-29): scan, `uuid` from the advertisement, sign-in, three cloud calls, then device info, pair (`00`) and Wi-Fi messages. The module answered with the same notifications as in the phone capture (`0x801F` stage 0 and 2, `0x801C`, `0x001E` `00` then `01`, `0x0022`), joined Wi-Fi, and appeared in the account with its local key within seconds.
 - Real capture: 11 of 11 decodable frames passed the CRC under key11 or key12 as derived above; the first request was rebuilt
   identically from `encryptedAuthKey`, `random` and `uuid`; the pair data and the Wi-Fi data were rebuilt identically from the
   `uuid`, SSID, password, token and `reg` values the SDK used.
