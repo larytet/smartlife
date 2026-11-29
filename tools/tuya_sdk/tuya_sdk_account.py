@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.parse
 import urllib.request
 import uuid
@@ -94,34 +93,41 @@ class SdkClient:
         material = self.signing_key + (b"_" + ecode.encode() if ecode else b"")
         return hmac.new(request_id.encode(), material, hashlib.sha256).hexdigest()[:16].encode()
 
-    def prepare(self, api, version, payload):
+    def prepare(self, api, version, payload, sid=None, ecode=None, extra=None):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         request_id = str(uuid.uuid4())
         if api.startswith("thing"):   # ThingApiParams.checkAPIName rewrites the prefix
             api = "smartlife" + api[len("thing"):]
-        key = self.encryption_key(request_id)
+        key = self.encryption_key(request_id, ecode)
         nonce = os.urandom(12)
-        clear = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-        encrypted = base64.b64encode(nonce + AESGCM(key).encrypt(nonce, clear, None)).decode()
+        encrypted = None
+        if payload is not None:
+            clear = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            encrypted = base64.b64encode(nonce + AESGCM(key).encrypt(nonce, clear, None)).decode()
         params = {"a": api, "v": version, "clientId": self.app_key,
                   "os": "Android", "appVersion": self.app_version, "sdkVersion": self.sdk_version,
                   "deviceCoreVersion": self.sdk_version, "osSystem": "12", "platform": "LM-G850",
                   "lang": "en_GB", "deviceId": self.device_id, "requestId": request_id,
                   "time": str(int(time.time())), "et": "3", "chKey": self.ch_key,
-                  "postData": encrypted, "channel": "sdk", "timeZoneId": "Asia/Jerusalem",
+                  "channel": "sdk", "timeZoneId": "Asia/Jerusalem",
                   "ttid": "android", "cp": "gzip", "nd": "1",
                   "bizData": '{"brand":"lge","customDomainSupport":"1","nd":"1","sdkInt":"31"}'}
+        if encrypted is not None:
+            params["postData"] = encrypted
+        if sid:
+            params["sid"] = sid
+        params.update(extra or {})
         params["sign"] = hmac.new(self.signing_key, canonical_request(params), hashlib.sha256).hexdigest()
         return urllib.parse.urlencode(params).encode(), key
 
-    def exchange(self, form):
+    def exchange(self, form, endpoint=None):
         request_id = urllib.parse.parse_qs(form.decode())["requestId"][0]
         headers = {"Content-Type": "application/x-www-form-urlencoded",
                    "x-client-trace-id": request_id}
         if self.transport == "curl":
             proc = subprocess.run(["curl", "--silent", "--show-error", "--fail", "--max-time", "30",
                                    *[arg for k, v in headers.items() for arg in ("--header", f"{k}: {v}")],
-                                   "--data-binary", "@-", self.endpoint],
+                                   "--data-binary", "@-", endpoint or self.endpoint],
                                   input=form, capture_output=True)
             if proc.returncode:
                 raise ProtocolError(f"curl failed ({proc.returncode}); no automatic retry")
@@ -129,7 +135,7 @@ class SdkClient:
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *args, **kwargs):
                 return None
-        request = urllib.request.Request(self.endpoint, data=form, headers=headers)
+        request = urllib.request.Request(endpoint or self.endpoint, data=form, headers=headers)
         with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
             return json.load(response)
 
@@ -152,12 +158,21 @@ class SdkClient:
                                 f"{response.get('errorMsg', response.get('msg', 'request rejected'))}")
         return response.get("result")
 
-    def call(self, api, version, payload):
-        form, key = self.prepare(api, version, payload)
+    def call(self, api, version, payload, session=None, extra=None):
+        """`session` is {"sid", "ecode", "endpoint"} from [login]; without it the call is anonymous."""
+        session = session or {}
+        form, key = self.prepare(api, version, payload, session.get("sid"), session.get("ecode"), extra)
         try:
-            return self.decode_response(self.exchange(form), key)
+            return self.decode_response(self.exchange(form, session.get("endpoint")), key)
         except ProtocolError as exc:
             raise ProtocolError(f"{api} v{version} via {self.endpoint}: {exc}") from exc
+
+    @staticmethod
+    def session_from(user, fallback_endpoint):
+        """The user record from login carries the session id, ecode and the regional gateway (domain.mobileApiUrl)."""
+        domain = (user.get("domain") or {}).get("mobileApiUrl", "")
+        endpoint = domain.rstrip("/") + "/api.json" if domain else fallback_endpoint
+        return {"sid": user["sid"], "ecode": user.get("ecode"), "endpoint": endpoint}
 
     def send_code(self, email, country, region=""):
         if not region:
@@ -215,6 +230,7 @@ def main():
     if args.action in ("register", "login", "signup"):
         if not args.output or args.output.exists():
             parser.error("--output must name a new session file")
+    import tomllib
     cfg = tomllib.loads(args.config.read_text())
     fingerprint = args.cert_sha256 or certificate_from_apk(args.apk, args.apksigner)
     if hashlib.sha256(cfg["android"]["app_key"].encode()).hexdigest() != APP_KEY_SHA256:
