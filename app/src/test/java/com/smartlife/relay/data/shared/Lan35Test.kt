@@ -114,6 +114,14 @@ class Lan35Test {
         assertEquals("2301", items.first { it.code == "dp_20" }.value)
     }
 
+    @Test fun a_stale_saved_key_is_replaced_by_the_current_one_and_the_command_goes_through() = FakeRelay(key, mutableMapOf("1" to false)).use { relay ->
+        val store = MemorySharedDeviceStore(listOf(SharedDevice(id, "ffffffffffffffff", "Boiler")))
+        val d = LanDirectory(store, discover = { mapOf(id to "127.0.0.1") },
+            open = { h, k -> Lan35.Link.open(h, k, relay.port) }, refreshKey = { key })
+        assertEquals(true, runBlocking { LanTransport(d).setSwitch(id, true) })
+        assertEquals(key, store.devices.value.single().localKey)
+    }
+
     @Test fun unknown_device_and_unreachable_device_give_readable_errors() {
         val store = MemorySharedDeviceStore(listOf(SharedDevice(id, key, "Boiler")))
         val none = LanDirectory(store, discover = { emptyMap() })

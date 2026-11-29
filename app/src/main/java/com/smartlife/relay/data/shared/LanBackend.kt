@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +38,8 @@ class LanDirectory(
     private val log: (String) -> Unit = {},
     /** Wraps the broadcast listening, for example to hold Android's multicast lock. */
     private val whileListening: (() -> Map<String, String>) -> Map<String, String> = { it() },
+    /** Looks up the device's current key (from the cloud, when keys are set); a stale saved key is replaced by it. */
+    private val refreshKey: suspend (String) -> String? = { null },
 ) {
     private val hosts = ConcurrentHashMap<String, String>()
     private val heard = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -64,7 +67,14 @@ class LanDirectory(
                 hosts[id] = host
                 try { open(host, dev.localKey).use(block) } catch (e: Exception) {
                     log("session with $host failed: ${e.javaClass.simpleName}: ${e.message}")
-                    throw IllegalStateException("Found the device at $host but could not talk to it: ${e.message ?: e.javaClass.simpleName}", e)
+                    val fresh = runCatching { runBlocking { refreshKey(id) } }.getOrNull()
+                    if (fresh != null && fresh != dev.localKey) {
+                        log("the saved key was out of date; retrying with the current one")
+                        store.put(dev.copy(localKey = fresh))
+                        open(host, fresh).use(block)
+                    } else {
+                        throw IllegalStateException("Found the device at $host but could not talk to it: ${e.message ?: e.javaClass.simpleName}", e)
+                    }
                 }
             }
         }
