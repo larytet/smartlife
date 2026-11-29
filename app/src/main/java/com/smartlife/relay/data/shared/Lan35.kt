@@ -64,7 +64,7 @@ object Lan35 {
         ((obj?.get("dps") ?: (obj?.get("data") as? JsonObject)?.get("dps")) as? JsonObject) ?: emptyMap()
 
     /** Listens for broadcasts and returns device id to address for the wanted ids, or what was found when time ends. */
-    fun discover(wanted: Set<String>, timeoutMs: Int = 7000, port: Int = 6667): Map<String, String> {
+    fun discover(wanted: Set<String>, timeoutMs: Int = 7000, port: Int = 6667, onHeard: (String) -> Unit = {}): Map<String, String> {
         val found = mutableMapOf<String, String>()
         if (wanted.isEmpty()) return found
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -80,6 +80,7 @@ object Lan35 {
                 try { s.receive(p) } catch (_: SocketTimeoutException) { break }
                 val info = runCatching { jsonOf(V35Frame.parse(p.data.copyOf(p.length), DISCOVERY_KEY).plaintext) }.getOrNull() ?: continue
                 val id = info["gwId"]?.jsonPrimitive?.content ?: continue
+                onHeard(id)
                 if (id in wanted) found[id] = info["ip"]?.jsonPrimitive?.content ?: p.address.hostAddress.orEmpty()
             }
         }

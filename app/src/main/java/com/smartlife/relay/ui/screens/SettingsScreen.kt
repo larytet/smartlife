@@ -40,7 +40,7 @@ fun SettingsScreen(c: AppContainer) {
                     Text(m.name.lowercase().replaceFirstChar { it.uppercase() })
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (c.pairingKeys == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("LAN control", style = MaterialTheme.typography.titleMedium)
                     Text("Use the local network when the relay is reachable", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -31,11 +31,15 @@ import java.util.concurrent.ConcurrentHashMap
 /** Opens sessions to imported devices. [discover] and [open] are replaceable so tests need no network. */
 class LanDirectory(
     private val store: SharedDeviceStore,
-    private val discover: (Set<String>) -> Map<String, String> = { Lan35.discover(it) },
+    private val discover: (Set<String>) -> Map<String, String>? = { null },
     private val open: (host: String, key: String) -> Lan35.Link = { h, k -> Lan35.Link.open(h, k) },
     private val clock: () -> Long = System::currentTimeMillis,
+    private val log: (String) -> Unit = {},
+    /** Wraps the broadcast listening, for example to hold Android's multicast lock. */
+    private val whileListening: (() -> Map<String, String>) -> Map<String, String> = { it() },
 ) {
     private val hosts = ConcurrentHashMap<String, String>()
+    private val heard = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var lastError: String? = null
 
     /** Runs [block] on a fresh session. A cached address that no longer answers is dropped and looked up again. */
@@ -43,13 +47,25 @@ class LanDirectory(
         val dev = store.devices.value.firstOrNull { it.id == id } ?: error("Unknown device")
         val result = runCatching {
             val cached = hosts[id]
-            val viaCache = cached?.let { host -> runCatching { open(host, dev.localKey).use(block) }.getOrNull()?.let { Holder(it) } }
+            val viaCache = cached?.let { host ->
+                runCatching { open(host, dev.localKey).use(block) }
+                    .onFailure { log("cached address $host failed: ${it.message}") }.getOrNull()?.let { Holder(it) }
+            }
             viaCache?.value ?: run {
                 hosts.remove(id)
-                val host = discover(setOf(id))[id]
-                    ?: error("Device not found on this Wi-Fi network. Is the phone on the same network as the device?")
+                heard.clear()
+                val found = whileListening { discover(setOf(id)) ?: Lan35.discover(setOf(id), onHeard = { heard += it }) }
+                val host = found[id] ?: run {
+                    log("discovery: heard ${heard.size} device(s), none was $id")
+                    error("Device not found on this Wi-Fi network (heard ${heard.size} Tuya device${if (heard.size == 1) "" else "s"}, " +
+                        "none of them this one). Is the phone on the same Wi-Fi as the device?")
+                }
+                log("discovered $id at $host")
                 hosts[id] = host
-                open(host, dev.localKey).use(block)
+                try { open(host, dev.localKey).use(block) } catch (e: Exception) {
+                    log("session with $host failed: ${e.javaClass.simpleName}: ${e.message}")
+                    throw IllegalStateException("Found the device at $host but could not talk to it: ${e.message ?: e.javaClass.simpleName}", e)
+                }
             }
         }
         lastError = result.exceptionOrNull()?.let { it.message ?: "Could not reach the device" }
