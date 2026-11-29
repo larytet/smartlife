@@ -98,6 +98,16 @@ class FakeBackend(
         } else fail("E-mail or password is wrong")
     }
 
+    override suspend fun sendResetCode(email: String): Result<Unit> = sendCode(email)
+
+    override suspend fun resetPassword(email: String, code: String, newPassword: String): Result<Unit> {
+        delay(latencyMs)
+        if (code != VERIFICATION_CODE) return fail("Wrong verification code")
+        if (email !in accounts) return fail("No account with this e-mail")
+        accounts[email] = newPassword
+        return Result.success(Unit)
+    }
+
     /** Fake rule: any non-blank token signs in; the account is created on first use. */
     override suspend fun loginWithGoogle(idToken: String, email: String?): Result<Session> {
         delay(latencyMs)

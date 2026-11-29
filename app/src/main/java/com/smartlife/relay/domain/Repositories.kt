@@ -9,6 +9,11 @@ interface AuthRepository {
     suspend fun register(email: String, code: String, password: String): Result<Session>
     suspend fun login(email: String, password: String): Result<Session>
 
+    /** E-mails a code for resetting a forgotten password. */
+    suspend fun sendResetCode(email: String): Result<Unit> = Result.failure(UnsupportedOperationException("Password reset is not available"))
+    suspend fun resetPassword(email: String, code: String, newPassword: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Password reset is not available"))
+
     /** Signs in with a Google ID token obtained on the device (Credential Manager). */
     suspend fun loginWithGoogle(idToken: String, email: String?): Result<Session>
     fun logout()
@@ -36,6 +41,9 @@ interface PairingService {
     /** Wi-Fi/cloud-visible candidates; BLE candidates are added by the UI from the platform scanner. */
     fun candidates(): Flow<PairCandidate>
     fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent>
+
+    /** True when [candidates] already includes devices found over Bluetooth that [pair] can set up. */
+    val bluetoothPairing: Boolean get() = false
 }
 
 /** One way of reaching a device. Returns the state the device confirmed. */

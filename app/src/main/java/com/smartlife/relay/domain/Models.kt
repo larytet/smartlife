@@ -53,7 +53,8 @@ data class DeviceTimer(
     }
 }
 
-data class PairCandidate(val id: String, val name: String, val via: String)
+/** [canPair] is false for devices that are only listed, such as Bluetooth finds of the platform scanner. */
+data class PairCandidate(val id: String, val name: String, val via: String, val canPair: Boolean = !via.startsWith("Bluetooth"))
 
 /** A Wi-Fi network seen by the phone. Tuya devices only join 2.4 GHz networks. */
 data class WifiNetwork(val ssid: String, val frequencyMhz: Int, val level: Int) {
@@ -72,6 +73,7 @@ enum class PairFailure(val message: String) {
     HOTSPOT_UNAVAILABLE("Could not join the device's setup hotspot. Approve the Android prompt and keep the device blinking slowly"),
     UNSUPPORTED_FIRMWARE("This device uses a setup scheme the app does not support yet"),
     SETUP_REJECTED("The device did not accept the Wi-Fi details"),
+    BLUETOOTH_ERROR("Setting the device up over Bluetooth failed. Keep the phone close, the device in pairing mode, and check the Wi-Fi password"),
     REGISTRATION_TIMEOUT("The device accepted the setup but did not register. Check the Wi-Fi password and that the network is 2.4 GHz"),
 }
 

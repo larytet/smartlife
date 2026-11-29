@@ -16,3 +16,6 @@ captures/
 .emulator.log
 .kotlin/
 .reference/
+
+# Tuya security package, tied to the app key
+app/libs/

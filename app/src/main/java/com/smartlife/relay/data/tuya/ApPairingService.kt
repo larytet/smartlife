@@ -47,9 +47,12 @@ class ApPairingService(
 ) : PairingService {
 
     override fun candidates(): Flow<PairCandidate> = flow {
-        repeat(scanRounds) {
-            scanner.scan().getOrNull().orEmpty()
-                .filter { isSetupHotspot(it.ssid) }
+        repeat(scanRounds) { round ->
+            val scan = scanner.scan()
+            val seen = scan.getOrNull().orEmpty()
+            android.util.Log.d("SmartLifePair", "scan $round: ${seen.size} networks, setup hotspots=${seen.filter { isSetupHotspot(it.ssid) }.map { it.ssid }}" +
+                (scan.exceptionOrNull()?.let { ", error: ${it.message}" } ?: ""))
+            seen.filter { isSetupHotspot(it.ssid) }
                 .forEach { emit(PairCandidate(it.ssid, it.ssid, "Wi-Fi setup hotspot")) }
             delay(scanDelayMs)
         }
@@ -99,6 +102,7 @@ class ApPairingService(
                         (it.uuid in ids || it.id in ids) && isFresh(it, before[it.id])
                     }
                 } catch (e: CloudException) {
+                    android.util.Log.d("SmartLifePair", "waiting: ${e.message}")
                     null                   // the phone may not be back online yet; keep trying
                 }
                 if (found != null) {
@@ -114,6 +118,7 @@ class ApPairingService(
             android.util.Log.d("SmartLifePair", "failed: ${e.failure} - ${e.message}")
             emit(PairingEvent.Failed(e.failure))
         } catch (e: CloudException) {
+            android.util.Log.d("SmartLifePair", "cloud error: code=${e.code} ${e.message}")
             emit(PairingEvent.Failed(PairFailure.CLOUD_ERROR))
         } finally {
             connection?.close()

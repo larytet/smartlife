@@ -95,7 +95,7 @@ class PairViewModel(
         _ui.update { Ui(scanning = true) }
         scanJob = viewModelScope.launch {
             launch { service.candidates().collect { c -> add(c) } }
-            if (includeBle) launch {
+            if (includeBle && !service.bluetoothPairing) launch {
                 ble.scan().catch { e -> _ui.update { it.copy(bleError = e.message) } }.collect { c -> add(c) }
             }
         }
@@ -247,8 +247,8 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                         )
                     }
                     ui.bleError?.let { Text("Bluetooth: $it", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("ble-error")) }
-                    val pairable = ui.candidates.filterNot { it.via.startsWith("Bluetooth") }
-                    val bluetooth = ui.candidates.filter { it.via.startsWith("Bluetooth") }
+                    val pairable = ui.candidates.filter { it.canPair }
+                    val bluetooth = ui.candidates.filterNot { it.canPair }
                     if (ui.scanning && pairable.isEmpty()) {
                         Text("Looking for the device's SmartLife-XXXX hotspot… If it does not appear within about 30 seconds, hold the device's " +
                             "button until the light blinks slowly (once every 3 seconds), and check that location is switched on for Wi-Fi scanning.",

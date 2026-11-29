@@ -47,12 +47,30 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class AuthViewModel(private val auth: AuthRepository) : ViewModel() {
-    data class Ui(val signUp: Boolean = false, val busy: Boolean = false, val error: String? = null, val info: String? = null)
+    data class Ui(val signUp: Boolean = false, val reset: Boolean = false, val busy: Boolean = false, val error: String? = null, val info: String? = null)
 
     private val _ui = MutableStateFlow(Ui())
     val ui = _ui.asStateFlow()
 
     fun toggleMode() = _ui.update { Ui(signUp = !it.signUp) }
+
+    fun showReset(on: Boolean) = _ui.update { Ui(reset = on) }
+
+    fun sendResetCode(email: String) = viewModelScope.launch {
+        _ui.update { it.copy(busy = true, error = null, info = null) }
+        auth.sendResetCode(email).fold(
+            onSuccess = { _ui.update { s -> s.copy(busy = false, info = "Verification code sent") } },
+            onFailure = { e -> _ui.update { s -> s.copy(busy = false, error = e.message) } },
+        )
+    }
+
+    fun resetPassword(email: String, code: String, newPassword: String) = viewModelScope.launch {
+        _ui.update { it.copy(busy = true, error = null, info = null) }
+        auth.resetPassword(email, code, newPassword).fold(
+            onSuccess = { _ui.value = Ui(info = "Password changed. Sign in with the new password.") },
+            onFailure = { e -> _ui.update { s -> s.copy(busy = false, error = e.message) } },
+        )
+    }
 
     fun sendCode(email: String) = viewModelScope.launch {
         _ui.update { it.copy(busy = true, error = null, info = null) }
@@ -98,25 +116,25 @@ fun SignInScreen(c: AppContainer) {
             Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         ) {
-            Text(if (ui.signUp) "Create account" else "Sign in", style = MaterialTheme.typography.headlineMedium)
+            Text(if (ui.reset) "Reset password" else if (ui.signUp) "Create account" else "Sign in", style = MaterialTheme.typography.headlineMedium)
             OutlinedTextField(
                 email, { email = it }, label = { Text("E-mail") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth().testTag("email")
                     .autofill(listOf(AutofillType.EmailAddress, AutofillType.Username)) { email = it },
             )
-            if (ui.signUp) {
+            if (ui.signUp || ui.reset) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         code, { code = it }, label = { Text("Verification code") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("code"),
                     )
-                    OutlinedButton({ vm.sendCode(email) }, enabled = !ui.busy, modifier = Modifier.testTag("sendCode")) { Text("Send code") }
+                    OutlinedButton({ if (ui.reset) vm.sendResetCode(email.trim()) else vm.sendCode(email.trim()) }, enabled = !ui.busy, modifier = Modifier.testTag("sendCode")) { Text("Send code") }
                 }
             }
             OutlinedTextField(
-                password, { password = it }, label = { Text("Password") }, singleLine = true,
+                password, { password = it }, label = { Text(if (ui.reset) "New password" else "Password") }, singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     TextButton({ showPassword = !showPassword }, modifier = Modifier.testTag("toggle-password")) {
@@ -125,19 +143,24 @@ fun SignInScreen(c: AppContainer) {
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth().testTag("password")
-                    .autofill(listOf(if (ui.signUp) AutofillType.NewPassword else AutofillType.Password)) { password = it },
+                    .autofill(listOf(if (ui.signUp || ui.reset) AutofillType.NewPassword else AutofillType.Password)) { password = it },
             )
             ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("error")) }
             ui.info?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("info")) }
             Button(
-                { vm.submit(email.trim(), password, code.trim()) },
+                { if (ui.reset) vm.resetPassword(email.trim(), code.trim(), password) else vm.submit(email.trim(), password, code.trim()) },
                 enabled = !ui.busy && email.isNotBlank() && password.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().testTag("submit"),
-            ) { Text(if (ui.signUp) "Sign up" else "Sign in") }
-            TextButton({ vm.toggleMode() }, modifier = Modifier.testTag("toggleMode")) {
-                Text(if (ui.signUp) "I already have an account" else "Create an account")
+            ) { Text(if (ui.reset) "Change password" else if (ui.signUp) "Sign up" else "Sign in") }
+            if (ui.reset) {
+                TextButton({ vm.showReset(false) }, modifier = Modifier.testTag("backToSignIn")) { Text("Back to sign in") }
+            } else {
+                TextButton({ vm.toggleMode() }, modifier = Modifier.testTag("toggleMode")) {
+                    Text(if (ui.signUp) "I already have an account" else "Create an account")
+                }
+                TextButton({ vm.showReset(true) }, modifier = Modifier.testTag("forgotPassword")) { Text("Forgot password?") }
             }
-            if (google != null) {
+            if (google != null && !ui.reset) {
                 OutlinedButton(
                     {
                         scope.launch {

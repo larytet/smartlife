@@ -28,7 +28,7 @@ Switches (WiFi relays) from the OEM EARU that the app is being developed against
 ./gradlew :app:assembleDebug                # debug APK
 ./gradlew :app:assembleRelease              # signed APK
 ```
-Release signing reads `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without it the
+Release signing reads `$TASKLANE_SIGNING` or `~/Android/tasklane-release.properties` (storeFile, storePassword, keyAlias, keyPassword); without it the
 release build is unsigned. Demo login: `demo@smartlife.test` / `demo-password`, or sign up with code `123456`.
 
 ## Sign in with Google
@@ -134,7 +134,7 @@ A single build (app id `com.smartlife.relay`, name SmartLife). The Tuya project 
   nearby-devices (or location) permission.
 - Tapping a device shows its live data points (relay state; other points by number). Long-pressing the name renames it
   (a label on the phone only). Timers and the Tuya cloud account's devices are not used.
-- `./gradlew :app:assembleRelease` signs with `keystore.properties`.
+- `./gradlew :app:assembleRelease` signs with `~/Android/tasklane-release.properties` (or `$TASKLANE_SIGNING`).
 
 ## Secrets
 Never committed (see `.gitignore`): `tuya.toml` (Tuya App SDK and cloud keys), `.env` (see `.env.example`),

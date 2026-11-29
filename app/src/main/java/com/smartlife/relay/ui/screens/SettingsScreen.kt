@@ -53,10 +53,8 @@ fun SettingsScreen(c: AppContainer) {
             }
             c.pairingKeys?.let { PairingKeysSection(it) }
             if (c.developerOptions) DevelopmentSection()
-            if (c.pairingKeys == null) {
-                Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
-                OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
-            }
+            Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
+            OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

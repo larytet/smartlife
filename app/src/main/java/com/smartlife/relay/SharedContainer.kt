@@ -57,10 +57,13 @@ object SharedContainer {
         )
         return AppContainer(
             backend = FakeBackend(),
-            auth = ProjectAuth("This phone"),
+            auth = if (BuildConfig.TUYA_APP_KEY.isNotBlank()) com.smartlife.relay.data.sdk.SdkAuth() else ProjectAuth("This phone"),
             homes = SharedHomeRepository(store),
             timers = NoTimers(),
-            pairing = KeyedPairing(keys, store, { TuyaCloudClient(it) }, AndroidHotspotConnector(context), wifi),
+            // With the App SDK account, pairing asks the SDK for its token and keys. Otherwise (no app key in the build) it
+            // uses the Cloud project keys typed into Settings, as before.
+            pairing = if (BuildConfig.TUYA_APP_KEY.isNotBlank()) com.smartlife.relay.data.sdk.SdkPairing(store, AndroidHotspotConnector(context), wifi)
+                else KeyedPairing(keys, store, { TuyaCloudClient(it) }, AndroidHotspotConnector(context), wifi),
             wifi = wifi,
             pairingKeys = keys,
             developerOptions = true,
