@@ -29,11 +29,14 @@ interface BleLink : AutoCloseable {
     /** Largest write, from the negotiated ATT MTU. */
     val chunkSize: Int
     suspend fun write(chunk: ByteArray)
-    /** The next notification chunk, or null after [timeoutMs]. Throws when the link drops. */
+    /** The next notification chunk, or null after [timeoutMs]. Throws [LinkClosedException] when the device drops the link. */
     suspend fun nextChunk(timeoutMs: Long): ByteArray?
 }
 
-class BlePairException(val reason: PairFailure, message: String) : Exception(message)
+open class BlePairException(val reason: PairFailure, message: String) : Exception(message)
+
+/** The device closed the link. Expected once it has the Wi-Fi details; a failure at any earlier step. */
+class LinkClosedException(message: String = "the device closed the link") : BlePairException(PairFailure.BLUETOOTH_ERROR, message)
 
 /** The whole Bluetooth setup, step by step. Pure Kotlin over [BleLink] and [BleCloud], so it is tested with a simulated module. */
 class TuyaBlePairer(
@@ -44,6 +47,7 @@ class TuyaBlePairer(
     private val registerWaitMs: Long = 120_000,
     private val joinWaitMs: Long = 25_000,
     private val stepTimeoutMs: Long = 10_000,
+    private val log: (String) -> Unit = {},
 ) {
     suspend fun pair(module: BleModule, ssid: String, password: String, progress: (String, Int) -> Unit): CloudDevice {
         progress("Asking the cloud for keys", 5)
@@ -52,6 +56,7 @@ class TuyaBlePairer(
         val keys = cloud.bleKeys(module.uuid)
         val wifiToken = (region["code"]?.jsonPrimitive?.contentOrNull?.substringBefore('-') ?: token.region) + token.token + token.secret
 
+        log("keys and token ready for ${module.uuid.takeLast(4)}; connecting")
         progress("Connecting to the device", 20)
         val link = try { connect(module) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw BlePairException(PairFailure.BLUETOOTH_ERROR, "connect: ${e.message}") }
         link.use {
@@ -60,22 +65,29 @@ class TuyaBlePairer(
             progress("Introducing ourselves", 35)
             send(link, session.deviceInfoRequest(link.chunkSize - 1))
             session.onDeviceInfo(reader.message(stepTimeoutMs, "device info"))
+            log("device info answered")
             progress("Pairing", 50)
             send(link, session.pairRequest())
             val reply = TuyaBle.unseal(session.key12!!, reader.message(stepTimeoutMs, "pair"))
             if (!reply.crcOk || reply.cmd != TuyaBle.CMD_PAIR || reply.data.firstOrNull()?.toInt() != 0)
                 throw BlePairException(PairFailure.BLUETOOTH_ERROR, "the device refused to pair")
+            log("paired; sending the Wi-Fi details")
             progress("Sending the Wi-Fi details", 65)
             send(link, session.wifiRequest(ssid, password, wifiToken, region, country()))
-            // The module reports network status 1 once it is on Wi-Fi. Silence is not an error: the cloud has the last word.
+            // The module reports network status 1 once it is on Wi-Fi, and usually drops the link itself soon after. Neither is required:
+            // the cloud has the last word, so a closed link or silence just moves on to waiting for registration.
             withTimeoutOrNull(joinWaitMs) {
-                while (true) {
-                    val m = try { reader.message(2_000, "status") } catch (e: BlePairException) { continue }
+                loop@ while (true) {
+                    val m = try { reader.message(2_000, "status") }
+                    catch (e: LinkClosedException) { log("link closed after the Wi-Fi details"); break@loop }
+                    catch (e: BlePairException) { continue@loop }
                     val o = TuyaBle.unseal(session.key12!!, m)
-                    if (o.crcOk && o.cmd == TuyaBle.CMD_NET_STATUS && o.data.firstOrNull()?.toInt() == 1) break
+                    log("module: cmd 0x${o.cmd.toString(16)} ${o.data.size} bytes${if (o.crcOk) "" else " (bad crc)"}")
+                    if (o.crcOk && o.cmd == TuyaBle.CMD_NET_STATUS && o.data.firstOrNull()?.toInt() == 1) break@loop
                 }
             }
         }
+        log("waiting for the cloud to list the device")
         progress("Waiting for the device to register", 80)
         return cloud.waitForDevice(token.token, registerWaitMs)
             ?: throw BlePairException(PairFailure.TIMEOUT, "the device did not register; check the Wi-Fi name, password and 2.4 GHz band")
@@ -94,7 +106,7 @@ class TuyaBlePairer(
             while (true) {
                 val left = end - System.currentTimeMillis()
                 if (left <= 0) throw BlePairException(PairFailure.BLUETOOTH_ERROR, "no answer to $what")
-                val chunk = try { link.nextChunk(left) } catch (e: CancellationException) { throw e } catch (e: Exception) { throw BlePairException(PairFailure.BLUETOOTH_ERROR, "link: ${e.message}") }
+                val chunk = try { link.nextChunk(left) } catch (e: CancellationException) { throw e } catch (e: LinkClosedException) { throw e } catch (e: Exception) { throw BlePairException(PairFailure.BLUETOOTH_ERROR, "link: ${e.message}") }
                 reassembler.feed(chunk ?: continue)?.let { return it }
             }
         }

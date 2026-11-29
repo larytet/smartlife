@@ -36,9 +36,10 @@ class TuyaBlePairerTest {
     }
 
     /** A module that answers like the real one: device info under key11, then pair and Wi-Fi under key12. */
-    private class SimModule(val key11: ByteArray, val pairReply: Int = 0, val answers: Boolean = true) : BleLink {
+    private class SimModule(val key11: ByteArray, val pairReply: Int = 0, val answers: Boolean = true, val dropAfterWifi: Boolean = false) : BleLink {
         override val chunkSize = 20
         var closed = false
+        private var dropped = false
         var wifiJson: String? = null
         var sawUuid: String? = null
         private val toPhone = ArrayDeque<ByteArray>()
@@ -65,13 +66,14 @@ class TuyaBlePairerTest {
                     wifiJson = String(o.data, 4, o.data.size - 4)
                     reply(TuyaBle.MODE_KEY12, key12, 0, TuyaBle.CMD_STATUS, byteArrayOf(0, 0, 0, 4) + """{"type":0,"stage":0,"status":0}""".toByteArray())
                     reply(TuyaBle.MODE_KEY12, key12, 0, TuyaBle.CMD_NET_STATUS, byteArrayOf(0))
-                    reply(TuyaBle.MODE_KEY12, key12, 0, TuyaBle.CMD_NET_STATUS, byteArrayOf(1))
+                    if (dropAfterWifi) dropped = true else reply(TuyaBle.MODE_KEY12, key12, 0, TuyaBle.CMD_NET_STATUS, byteArrayOf(1))
                 }
             }
         }
 
         override suspend fun nextChunk(timeoutMs: Long): ByteArray? {
             toPhone.removeFirstOrNull()?.let { return it }
+            if (dropped) throw LinkClosedException()
             delay(minOf(timeoutMs, 10)); return toPhone.removeFirstOrNull()
         }
 
@@ -92,6 +94,13 @@ class TuyaBlePairerTest {
         assertEquals("WE-PROD", json["reg"]!!.jsonObject["code"]!!.jsonPrimitive.content)
         assertEquals(listOf("token", "config", "keys:$uuid", "wait:abcdefgh"), cloud.calls)
         assertEquals(progress.sorted(), progress); assertTrue(sim.closed)
+    }
+
+    /** The real module closes the link itself once it has the Wi-Fi details. That once froze the app: a loop that never suspended. */
+    @Test fun a_module_that_drops_the_link_after_the_wifi_details_still_pairs() = runBlocking {
+        val sim = SimModule(key11, dropAfterWifi = true)
+        val device = kotlinx.coroutines.withTimeout(5_000) { pairer(FakeCloud(), sim, join = 20_000).pair(module, "HomeNet", "pw") { _, _ -> } }
+        assertEquals("dev1", device.id); assertTrue(sim.closed)
     }
 
     @Test fun a_refused_pair_request_is_a_bluetooth_error() = runBlocking {

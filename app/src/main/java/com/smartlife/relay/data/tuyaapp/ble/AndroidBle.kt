@@ -111,7 +111,7 @@ internal class GattLink private constructor(
                     val connected = newState == BluetoothProfile.STATE_CONNECTED
                     steps.trySend(Step.State(connected))
                     if (!connected) {
-                        val cause = IllegalStateException("the device closed the link")
+                        val cause = LinkClosedException()
                         notifications.close(cause); written.close(cause)
                     }
                 }

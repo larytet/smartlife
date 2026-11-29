@@ -10,6 +10,7 @@ import com.smartlife.relay.data.tuyaapp.ble.TuyaBleRadio
 import com.smartlife.relay.data.tuya.CloudException
 import com.smartlife.relay.domain.Device
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import com.smartlife.relay.domain.AuthRepository
@@ -96,7 +97,7 @@ class TuyaAppPairing(
 ) : PairingService {
     private val inner = ApPairingService(cloud, hotspot, scanner)
     private val modules = java.util.concurrent.ConcurrentHashMap<String, BleModule>()
-    private val pairer = radio?.let { r -> TuyaBlePairer(cloud, { m -> r.connect(m) }, country) }
+    private val pairer = radio?.let { r -> TuyaBlePairer(cloud, { m -> r.connect(m) }, country, log = { android.util.Log.d("SmartLifePair", "ble: $it") }) }
 
     override val bluetoothPairing: Boolean = radio != null
 
@@ -130,7 +131,7 @@ class TuyaAppPairing(
                 android.util.Log.d("SmartLifePair", "cloud error: ${e.message}")
                 send(PairingEvent.Failed(PairFailure.CLOUD_ERROR))
             }
-        }
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)          // the radio and the cloud must never block the main thread
 
     private fun pairOverHotspot(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = flow {
         inner.pair(candidate, ssid, password).collect { event ->
