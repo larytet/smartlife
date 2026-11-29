@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmartLife UI mock</title>
+<style>
+/* Colours from theme/tokens.json (Smart Life 7.13.3). Follows the system light/dark setting. */
+:root{--primary:#1f7eff;--on-primary:#fff;--bg:#f6f7fb;--surface:#fff;--text:#22242c;--text2:#81828b;--hint:#a2a3aa;--off:#dddddd;--danger:#ff3311;--warn:#ff5800;--page:#e9ebf2;--line:rgba(0,0,0,.08)}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--surface:#1a1a1a;--text:#f2f3f7;--text2:#9a9ba5;--hint:#6c6d76;--off:#3a3a3a;--page:#101114;--line:rgba(255,255,255,.1)}}
+:root[data-theme=light]{--bg:#f6f7fb;--surface:#fff;--text:#22242c;--text2:#81828b;--hint:#a2a3aa;--off:#ddd;--page:#e9ebf2;--line:rgba(0,0,0,.08)}
+:root[data-theme=dark]{--bg:#000;--surface:#1a1a1a;--text:#f2f3f7;--text2:#9a9ba5;--hint:#6c6d76;--off:#3a3a3a;--page:#101114;--line:rgba(255,255,255,.1)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--page);color:var(--text);font:16px/1.4 Roboto,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}
+.note{max-width:380px;text-align:center;font-size:13px;color:var(--text2)}
+.phone{width:100%;max-width:380px;height:760px;max-height:calc(100vh - 80px);min-height:560px;background:var(--bg);border-radius:32px;border:8px solid #15161a;box-shadow:0 12px 40px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.status{height:24px;padding:4px 20px 0;font-size:12px;display:flex;justify-content:space-between;color:var(--text)}
+.screen{flex:1;overflow-y:auto;padding:16px;display:none}
+.screen.on{display:block}
+h1{font-size:24px;font-weight:400;margin:0 0 12px}
+.bar{display:flex;align-items:center;gap:4px;padding:4px 8px;height:56px}
+.bar .t{flex:1;font-size:20px;padding-left:8px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.icon{width:40px;height:40px;border-radius:50%;font-size:20px;color:var(--text)}
+.icon:hover{background:var(--line)}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
+.chip{border:1px solid var(--line);border-radius:8px;padding:6px 14px;font-size:14px;white-space:nowrap;color:var(--text)}
+.chip.sel{background:color-mix(in srgb,var(--primary) 18%,transparent);border-color:var(--primary)}
+.card{background:var(--surface);border-radius:12px;margin-bottom:12px;box-shadow:0 1px 2px var(--line)}
+.dev{display:flex;align-items:center;padding:16px;gap:12px;cursor:pointer}
+.dev .n{flex:1}.dev b{font-weight:500;display:block}
+.sub{font-size:13px;color:var(--text2)}.sub.off{color:var(--warn)}
+.sw{width:52px;height:32px;border-radius:16px;background:var(--off);position:relative;flex:none;transition:.15s}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.sw.on{background:var(--primary)}.sw.on::after{left:24px}
+.sw.dis{opacity:.4;pointer-events:none}
+.nav{display:flex;border-top:1px solid var(--line);background:var(--surface)}
+.nav button{flex:1;padding:8px 0 10px;font-size:12px;color:var(--text2);display:flex;flex-direction:column;align-items:center;gap:2px}
+.nav button span{font-size:20px}
+.nav button.on{color:var(--primary)}
+.big{text-align:center}
+.big .name{font-size:24px;margin:8px 0 2px;cursor:pointer}
+.big .state{font-size:28px;margin:10px 0 18px}
+.sec>button{display:flex;width:100%;padding:16px;font-weight:500;text-align:left}
+.sec>button i{margin-left:auto;font-style:normal;color:var(--text2)}
+.sec .body{display:none;padding:0 16px 16px}
+.sec.open .body{display:block}
+.row{display:flex;justify-content:space-between;padding:4px 0}.row span:first-child{color:var(--text2)}
+.btn{display:block;width:100%;background:var(--primary);color:var(--on-primary);border-radius:20px;padding:10px;margin-top:8px;text-align:center}
+.btn.o{background:none;color:var(--primary);border:1px solid var(--line)}
+.sub.err{color:var(--danger)}
+.qr{width:140px;height:140px;margin:8px auto;background:conic-gradient(var(--text) 0 25%,transparent 0 50%,var(--text) 0 75%,transparent 0) 0 0/20px 20px;border:8px solid #fff;outline:1px solid var(--line)}
+code{display:block;background:var(--bg);border-radius:8px;padding:8px;font-size:12px;word-break:break-all;margin-top:6px}
+.opt{display:flex;align-items:center;gap:12px;padding:6px 0;cursor:pointer}
+.rad{width:20px;height:20px;border-radius:50%;border:2px solid var(--text2)}
+.opt.on .rad{border-color:var(--primary);box-shadow:inset 0 0 0 4px var(--surface),inset 0 0 0 20px var(--primary)}
+h2{font-size:16px;font-weight:500;margin:18px 0 6px}
+input{width:100%;font:inherit;color:var(--text);background:none;border:1px solid var(--line);border-radius:6px;padding:10px;margin:4px 0}
+.dlg{position:absolute;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:24px;z-index:5}
+.dlg.on{display:flex}
+.dlg .box{background:var(--surface);border-radius:20px;padding:20px;width:100%}
+.dlg h3{margin:0 0 8px;font-weight:400;font-size:20px}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.acts button{color:var(--primary);padding:8px 12px}
+.empty{color:var(--text2)}
+</style>
+</head>
+<body>
+<div class="note">Interactive mock of the SmartLife Android app. Tap around: switches, rooms, a device, its sections, Settings. Colours follow your system light/dark setting. Nothing here talks to a device.</div>
+<div class="phone" id="phone">
+  <div class="status"><span>9:41</span><span>LTE ▮▮▮ 87%</span></div>
+
+  <!-- Devices -->
+  <div class="screen on" id="devices">
+    <h1>My home</h1>
+    <div class="chips" id="chips"></div>
+    <div id="list"></div>
+  </div>
+
+  <!-- Add -->
+  <div class="screen" id="add">
+    <h1>Add device</h1>
+    <div class="card" style="padding:16px"><b>Pair a new device</b><div class="sub">Hold its button until the light blinks slowly, then continue. The app joins its SmartLife-XXXX hotspot.</div><button class="btn" data-toast="Mock: pairing is not simulated">Start pairing</button></div>
+    <div class="card" style="padding:16px"><b>Have a share code?</b><div class="sub">Scan a QR code or paste an SL1-… code from another phone.</div><button class="btn o" data-toast="Mock: scanning is not simulated">Scan or paste code</button></div>
+  </div>
+
+  <!-- Device status -->
+  <div class="screen" id="device">
+    <div class="bar" style="margin:-16px -16px 8px"><button class="icon" id="back" aria-label="Back">←</button><span class="t" id="dbar">Device</span><button class="icon" id="remove" aria-label="Remove device">🗑</button></div>
+    <div class="big">
+      <div class="name" id="dname" title="Click to rename"></div>
+      <div class="sub">Tap the name to rename it. The name is stored on this phone only.</div>
+      <div class="sub" id="dsub" style="margin:8px 0 14px"></div>
+      <div style="display:flex;justify-content:center"><div class="sw" id="dsw" role="switch"></div></div>
+      <div class="state" id="dstate"></div>
+    </div>
+    <div class="card sec" data-sec="status"><button>Status<i>▾</i></button><div class="body">
+      <div class="row"><span>Reported by the device</span><a href="#" id="refresh" style="color:var(--primary);text-decoration:none">Refresh</a></div>
+      <div id="report"></div><div class="sub" id="read" style="margin-top:6px"></div></div></div>
+    <div class="card sec" data-sec="timers"><button>Timers<i>▾</i></button><div class="body"><div class="sub">Countdowns, daily and weekly schedules.</div><button class="btn" data-toast="Mock: timers screen not included">Open timers and schedules</button></div></div>
+    <div class="card sec" data-sec="share"><button>Share device<i>▾</i></button><div class="body"><div class="sub">Scan on another phone, or copy the code. Whoever has it can switch the device from the same Wi-Fi.</div><div class="qr"></div><code>SL1-7K2QF-9XA3M-PD41C-8H</code><button class="btn o" data-toast="Code copied (mock)">Copy code</button></div></div>
+  </div>
+
+  <!-- Settings -->
+  <div class="screen" id="settings">
+    <h1>Settings</h1>
+    <h2>Theme</h2><div id="themes"></div>
+    <div class="card dev" style="margin-top:12px;cursor:default"><div class="n"><b>LAN control</b><div class="sub">Use the local network when the relay is reachable</div></div><div class="sw on" id="lan" role="switch"></div></div>
+    <h2>Adding new devices</h2>
+    <div id="keystate" class="sub" style="color:var(--text)">Using the keys built into the app.</div>
+    <button class="btn o" id="keyreset" style="display:none">Go back to the built-in keys</button>
+    <div class="sub" style="margin-top:8px">Setting up a new device needs the Access ID and Access Secret of a Tuya cloud project (not an account password). Enter your own to replace the default; they are stored encrypted and are not needed to control devices.</div>
+    <input id="kid" placeholder="Access ID" autocomplete="off"><input id="ksec" type="password" placeholder="Access Secret" autocomplete="off"><input id="kreg" value="eu" placeholder="Region">
+    <button class="btn" id="ksave">Save keys</button>
+    <div class="sub" style="margin-top:16px">Version 1.0</div>
+  </div>
+
+  <nav class="nav" id="nav">
+    <button data-go="devices" class="on"><span>⌂</span>Devices</button>
+    <button data-go="add"><span>＋</span>Add</button>
+    <button data-go="settings"><span>⚙</span>Settings</button>
+  </nav>
+
+  <div class="dlg" id="dlg"><div class="box"></div></div>
+</div>
+
+<script>
+const rooms=[{id:'living',name:'Living room'},{id:'garage',name:'Garage'}];
+const devices=[
+ {id:'a',name:'Meter relay',room:'living',online:true,on:true,via:'LAN'},
+ {id:'b',name:'Boiler',room:'living',online:true,on:false,via:'LAN'},
+ {id:'c',name:'Garage light',room:'garage',online:false,on:false,via:''}];
+const reports={a:[['Switch','On'],['Voltage','231.4 V'],['Current','4.2 A'],['Power','968 W'],['Energy','142.7 kWh']],
+ b:[['Switch','Off'],['Voltage','230.9 V'],['Current','0.0 A'],['Power','0 W']],c:[]};
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+let room=null,cur=null,tab='devices',theme='system';
+const now=()=>new Date().toTimeString().slice(0,8);
+const dev=id=>devices.find(d=>d.id===id);
+
+function show(id){$$('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
+  $('#nav').style.display=id==='device'?'none':'flex';
+  $$('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.go===id));}
+function status(d){return d.online?`Online · updated ${now()}${d.via?' · '+d.via:''}`:'Offline'}
+
+function drawList(){
+  $('#chips').innerHTML=[{id:null,name:'All'},...rooms].map(r=>`<button class="chip${room===r.id?' sel':''}" data-room="${r.id}">${r.name}</button>`).join('');
+  const l=devices.filter(d=>!room||d.room===room);
+  $('#list').innerHTML=l.length?l.map(d=>`<div class="card dev" data-open="${d.id}"><div class="n"><b>${d.name}</b><div class="sub${d.online?'':' off'}">${status(d)}</div></div><div class="sw${d.on?' on':''}${d.online?'':' dis'}" data-tog="${d.id}"></div></div>`).join(''):'<div class="empty">No devices here yet. Use the Add tab to pair one.</div>';
+}
+function drawDevice(){const d=dev(cur);
+  $('#dbar').textContent=d.name;$('#dname').textContent=d.name;$('#dsub').textContent=status(d);
+  $('#dsw').className='sw'+(d.on?' on':'')+(d.online?'':' dis');$('#dstate').textContent=d.on?'On':'Off';
+  const r=reports[d.id];$('#report').innerHTML=r.length?r.map(x=>`<div class="row"><span>${x[0]}</span><b style="font-weight:500">${x[1]}</b></div>`).join(''):'<div class="sub err">Could not read the status: the device is offline.</div>';
+  $('#read').textContent=r.length?`Read at ${now()}. A meter's readings can be older than that when they come through the cloud.`:'';}
+
+function toast(t){const e=document.createElement('div');e.textContent=t;e.style.cssText='position:absolute;left:24px;right:24px;bottom:84px;background:#323232;color:#fff;border-radius:8px;padding:10px 14px;font-size:14px;z-index:9';$('#phone').append(e);setTimeout(()=>e.remove(),1800)}
+function dialog(html,ok){const d=$('#dlg');d.firstElementChild.innerHTML=html;d.classList.add('on');
+  d.onclick=e=>{if(e.target===d||e.target.dataset.x!==undefined)d.classList.remove('on');if(e.target.dataset.ok!==undefined){ok();d.classList.remove('on')}}}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tog],[data-open],[data-room],[data-go],[data-toast],.sec>button,#dsw,#lan,#back,#remove,#dname,#refresh,#keyreset,#ksave,[data-theme]');if(!t)return;
+  if(t.dataset.tog){const d=dev(t.dataset.tog);d.on=!d.on;drawList();return}
+  if(t.dataset.open){cur=t.dataset.open;drawDevice();show('device');return}
+  if(t.dataset.room!==undefined){room=t.dataset.room==='null'?null:t.dataset.room;drawList();return}
+  if(t.dataset.go){tab=t.dataset.go;if(tab==='devices')drawList();show(tab);return}
+  if(t.dataset.toast){toast(t.dataset.toast);return}
+  if(t.dataset.theme){theme=t.dataset.theme;drawThemes();return}
+  switch(t.id){
+   case'back':drawList();show('devices');return;
+   case'dsw':{const d=dev(cur);d.on=!d.on;drawDevice();return}
+   case'lan':t.classList.toggle('on');return;
+   case'refresh':e.preventDefault();drawDevice();return;
+   case'dname':{const d=dev(cur);dialog(`<h3>Rename device</h3><input id="nn" value="${d.name}"><div class="sub">Only changes how this phone displays it.</div><div class="acts"><button data-x>Cancel</button><button data-ok>Save</button></div>`,()=>{const v=$('#nn').value.trim();if(v){d.name=v;drawDevice()}});return}
+   case'remove':dialog(`<h3>Remove device?</h3><div>The device will be removed from this home.</div><div class="acts"><button data-x>Cancel</button><button data-ok>Remove</button></div>`,()=>{devices.splice(devices.indexOf(dev(cur)),1);drawList();show('devices')});return;
+   case'ksave':if($('#kid').value&&$('#ksec').value){$('#keystate').textContent='Using the keys you entered (stored encrypted on this phone).';$('#keyreset').style.display='block';$('#kid').value=$('#ksec').value='';toast('Keys saved')}else toast('Enter both Access ID and Secret');return;
+   case'keyreset':$('#keystate').textContent='Using the keys built into the app.';t.style.display='none';return;
+  }
+  const s=t.closest('.sec');if(s){const o=s.classList.contains('open');$$('.sec').forEach(x=>{x.classList.remove('open');x.querySelector('i').textContent='▾'});if(!o){s.classList.add('open');s.querySelector('i').textContent='▴'}}
+});
+
+function drawThemes(){
+  document.documentElement.dataset.theme=theme==='system'?'':theme;if(theme==='system')document.documentElement.removeAttribute('data-theme');
+  $('#themes').innerHTML=['system','light','dark'].map(m=>`<div class="opt${theme===m?' on':''}" data-theme="${m}"><div class="rad"></div>${m[0].toUpperCase()+m.slice(1)}</div>`).join('');}
+drawList();drawThemes();
+</script>
+</body>
+</html>

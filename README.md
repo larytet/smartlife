@@ -74,6 +74,8 @@ on hardware.
 - Only flashing different firmware on the device avoids Tuya's cloud completely; that is not covered here.
 
 ## Android app
+**UI mock (interactive, follows the system light/dark theme):** [open it](https://larytet.github.io/smartlife/mock/) (GitHub Pages, source folder `docs/`), or without Pages via [htmlpreview](https://htmlpreview.github.io/?https://github.com/larytet/smartlife/blob/main/docs/mock/index.html). Screens: Devices, Device status, Settings. Source: [`docs/mock/index.html`](docs/mock/index.html).
+
 A single build (app id `com.smartlife.relay`, name SmartLife). The Tuya project keys from `tuya.toml` `[cloud]` are compiled in as the default for setting up new devices, so **an APK built on a machine with `tuya.toml` must not be published** (without that file the keys are empty and the app asks for them). Settings can replace them with your own, stored encrypted.
 
 - **Devices** are held on the phone, encrypted with an Android Keystore key. They arrive by pairing or by a share code.
