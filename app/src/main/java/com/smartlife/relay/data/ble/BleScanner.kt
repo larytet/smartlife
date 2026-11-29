@@ -15,24 +15,36 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
 /** Platform Bluetooth LE scan that turns advertisements into pairing candidates. */
-class BleScanner(private val context: Context) {
+open class BleScanner(private val context: Context) {
 
-    /** Runtime permissions the scan needs on this Android version. */
-    fun requiredPermissions(): Array<String> =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_SCAN)
+    /**
+     * Runtime permissions to request. Android 12+ needs BLUETOOTH_SCAN to scan and BLUETOOTH_CONNECT to read device
+     * names and, later, to connect for Wi-Fi setup; older versions need location for scanning.
+     */
+    open fun requiredPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun hasPermission(): Boolean = requiredPermissions().all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
-    fun isAvailable(): Boolean =
+    /** True when scanning is allowed. Denying only BLUETOOTH_CONNECT still permits a scan, just without names. */
+    open fun hasPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) granted(Manifest.permission.BLUETOOTH_SCAN)
+        else granted(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    /** True when device names can be read and connections opened. */
+    open fun canConnect(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || granted(Manifest.permission.BLUETOOTH_CONNECT)
+
+    open fun isAvailable(): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) &&
             context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
 
     /** Emits each distinct advertiser once. Fails with [IllegalStateException] when Bluetooth is unavailable. */
     @SuppressLint("MissingPermission")
-    fun scan(): Flow<PairCandidate> = callbackFlow {
+    open fun scan(): Flow<PairCandidate> = callbackFlow {
         val scanner = context.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner
         if (scanner == null || !hasPermission()) {
             close(IllegalStateException("Bluetooth scan is not available"))
@@ -43,8 +55,11 @@ class BleScanner(private val context: Context) {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val address = result.device.address
                 if (seen.add(address)) {
-                    val name = result.scanRecord?.deviceName ?: "Unnamed device ($address)"
-                    trySend(PairCandidate(address, name, "Bluetooth"))
+                    // The advertisement often has no name; the system's cached name needs BLUETOOTH_CONNECT.
+                    val name = result.scanRecord?.deviceName
+                        ?: (if (canConnect()) result.device.name else null)
+                        ?: "Unnamed device ($address)"
+                    trySend(PairCandidate(address, name, "Bluetooth · ${result.rssi} dBm"))
                 }
             }
 

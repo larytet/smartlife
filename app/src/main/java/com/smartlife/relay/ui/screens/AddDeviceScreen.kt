@@ -1,6 +1,9 @@
 package com.smartlife.relay.ui.screens
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,7 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -31,7 +36,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.smartlife.relay.AppContainer
@@ -101,14 +108,22 @@ class PairViewModel(private val service: PairingService, private val ble: BleSca
 @Composable
 fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
     val context = LocalContext.current
-    val scanner = androidx.compose.runtime.remember { BleScanner(context.applicationContext as Application) }
+    val scanner = androidx.compose.runtime.remember { c.bleScanner ?: BleScanner(context.applicationContext as Application) }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    var recheck by rememberSaveable { mutableIntStateOf(0) }
+    // The user can change permissions in system settings; look again whenever the screen is shown.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { recheck++ }
+    val scanAllowed = remember(recheck, asked) { scanner.hasPermission() }
+    val canConnect = remember(recheck, asked) { scanner.canConnect() }
     val vm: PairViewModel = viewModel(factory = vmFactory { PairViewModel(c.pairing, scanner) })
     val ui by vm.ui.collectAsState()
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
 
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        vm.startScan(includeBle = granted.values.all { it })
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // Scanning needs only the scan permission; names and connecting also need BLUETOOTH_CONNECT.
+        asked = true
+        vm.startScan(includeBle = scanner.hasPermission())
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -138,11 +153,24 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                 }
                 else -> {
                     Text("Put the device in pairing mode (hold its button until the light blinks), then scan.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Bluetooth scanning needs the nearby-devices permission; Android asks for it when you tap Scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Scanning and connecting to devices for Wi-Fi setup needs the nearby-devices permission; Android asks for it when you tap Scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Button({ permission.launch(scanner.requiredPermissions()) }, Modifier.fillMaxWidth().testTag("scan"), enabled = !ui.scanning) {
                         Text(if (ui.scanning) "Scanning…" else "Scan")
                     }
                     Text("This build lists Bluetooth devices near the phone. It cannot pair them yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (asked && !scanAllowed) {
+                        PermissionNotice(
+                            "Bluetooth permission was denied, so nearby devices can't be scanned. " +
+                                "Allow \"Nearby devices\" for this app in system settings.",
+                            tag = "permission-denied",
+                        )
+                    } else if (asked && !canConnect) {
+                        PermissionNotice(
+                            "Without the Nearby devices permission, device names stay hidden and the app can't " +
+                                "connect to a device to set up its Wi-Fi.",
+                            tag = "names-limited",
+                        )
+                    }
                     ui.bleError?.let { Text("Bluetooth: $it", color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag("ble-error")) }
                     ui.candidates.forEach { cand ->
                         Card(Modifier.fillMaxWidth().clickable { vm.select(cand) }.testTag("candidate-${cand.id}"),
@@ -156,5 +184,23 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Explains a missing permission and offers a shortcut to this app's system settings page. */
+@Composable
+private fun PermissionNotice(message: String, tag: String) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(message, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.testTag(tag))
+        OutlinedButton(
+            {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            },
+            Modifier.fillMaxWidth().testTag("open-settings"),
+        ) { Text("Open app settings") }
     }
 }

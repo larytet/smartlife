@@ -19,9 +19,12 @@ import androidx.compose.ui.test.printToLog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.smartlife.relay.data.ble.BleScanner
 import com.smartlife.relay.data.fake.FakeBackend
 import com.smartlife.relay.data.google.GoogleAccount
 import com.smartlife.relay.data.google.GoogleSignIn
+import com.smartlife.relay.domain.PairCandidate
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -33,7 +36,8 @@ import org.junit.Test
 class AppFlowsTest {
     @get:Rule(order = 0)
     val grant: GrantPermissionRule = GrantPermissionRule.grant(
-        *if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+        *if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
     )
 
     @get:Rule(order = 1)
@@ -238,6 +242,49 @@ class AppFlowsTest {
         Thread.sleep(2_000)   // scripted candidates would have appeared within 1 s
         rule.onAllNodes(hasTestTag("candidate-cand-1")).assertCountEquals(0)
         rule.onAllNodes(hasTestTag("candidate-cand-2")).assertCountEquals(0)
+    }
+
+    // ---- Bluetooth permission guidance ----
+    /** Fakes of the platform scanner. An empty permission list makes the request return at once, with no dialog. */
+    private class DeniedScanner(ctx: Context) : BleScanner(ctx) {
+        override fun requiredPermissions(): Array<String> = emptyArray()
+        override fun hasPermission() = false
+        override fun canConnect() = false
+    }
+
+    private class ScanOnlyScanner(ctx: Context) : BleScanner(ctx) {
+        override fun requiredPermissions(): Array<String> = emptyArray()
+        override fun hasPermission() = true
+        override fun canConnect() = false
+        override fun scan() = emptyFlow<PairCandidate>()
+    }
+
+    private fun openAddTabWith(scanner: BleScanner) {
+        signInDemo()
+        container.bleScanner = scanner
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+    }
+
+    @Test fun deniedBluetoothPermissionExplainsAndLinksToSettings() {
+        openAddTabWith(DeniedScanner(InstrumentationRegistry.getInstrumentation().targetContext))
+        waitForTag("permission-denied")
+        rule.onNodeWithTag("open-settings").assertIsDisplayed()
+    }
+
+    @Test fun missingConnectPermissionExplainsWhatIsLost() {
+        openAddTabWith(ScanOnlyScanner(InstrumentationRegistry.getInstrumentation().targetContext))
+        waitForTag("names-limited")
+        rule.onNodeWithTag("open-settings").assertIsDisplayed()
+    }
+
+    @Test fun grantedBluetoothPermissionShowsNoWarning() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onAllNodes(hasTestTag("permission-denied")).assertCountEquals(0)
+        rule.onAllNodes(hasTestTag("names-limited")).assertCountEquals(0)
     }
 
     // ---- settings ----

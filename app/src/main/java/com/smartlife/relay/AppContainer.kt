@@ -1,5 +1,6 @@
 package com.smartlife.relay
 
+import com.smartlife.relay.data.ble.BleScanner
 import com.smartlife.relay.data.fake.FakeBackend
 import com.smartlife.relay.data.google.GoogleSignIn
 import com.smartlife.relay.domain.AuthRepository
@@ -25,6 +26,9 @@ class AppContainer(val backend: FakeBackend = FakeBackend()) {
 
     /** Null when no Google OAuth web client ID is configured; the sign-in screen then hides the Google button. */
     var googleSignIn: GoogleSignIn? = null
+
+    /** Overrides the platform Bluetooth scanner (tests only); null uses the real one. */
+    var bleScanner: BleScanner? = null
 
     val themeMode = MutableStateFlow(ThemeMode.SYSTEM)
     val lanEnabled = MutableStateFlow(true)
