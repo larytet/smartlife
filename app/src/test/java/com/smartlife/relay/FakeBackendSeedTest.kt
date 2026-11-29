@@ -47,4 +47,20 @@ class FakeBackendSeedTest {
         assertTrue(last is PairingEvent.Done)
         assertEquals(4, b.devices(FakeBackend.HOME_ID).first().size)
     }
+
+    @Test fun `registration accepts a one-character password`() = runTest {
+        val r = FakeBackend(latencyMs = 0).register("simple@example.com", FakeBackend.VERIFICATION_CODE, "1")
+        assertTrue(r.isSuccess)
+    }
+
+    @Test fun `registration still rejects an empty password`() = runTest {
+        val r = FakeBackend(latencyMs = 0).register("simple@example.com", FakeBackend.VERIFICATION_CODE, "")
+        assertTrue(r.isFailure)
+    }
+
+    @Test fun `a simply registered account can sign in again`() = runTest {
+        val b = FakeBackend(latencyMs = 0)
+        b.register("simple@example.com", FakeBackend.VERIFICATION_CODE, "abc"); b.logout()
+        assertTrue(b.login("simple@example.com", "abc").isSuccess)
+    }
 }

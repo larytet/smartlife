@@ -79,7 +79,7 @@ class FakeBackend(
         return when {
             !isEmail(email) -> fail("Enter a valid e-mail address")
             code != VERIFICATION_CODE -> fail("The verification code is wrong")
-            password.length < 8 -> fail("Password must be at least 8 characters")
+            password.isEmpty() -> fail("Enter a password")
             email in accounts -> fail("This e-mail is already registered")
             else -> {
                 accounts[email] = password

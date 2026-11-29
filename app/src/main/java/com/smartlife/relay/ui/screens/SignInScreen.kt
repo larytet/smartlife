@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -87,6 +88,7 @@ fun SignInScreen(c: AppContainer) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
     val google = c.googleSignIn
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -115,7 +117,12 @@ fun SignInScreen(c: AppContainer) {
             }
             OutlinedTextField(
                 password, { password = it }, label = { Text("Password") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    TextButton({ showPassword = !showPassword }, modifier = Modifier.testTag("toggle-password")) {
+                        Text(if (showPassword) "Hide" else "Show")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth().testTag("password")
                     .autofill(listOf(if (ui.signUp) AutofillType.NewPassword else AutofillType.Password)) { password = it },

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
@@ -132,6 +133,35 @@ class AppFlowsTest {
         rule.onNodeWithTag("google").performClick()
         waitForTag("error")
         rule.onNodeWithText("No Google account is available on this device").assertIsDisplayed()
+    }
+
+    // ---- password visibility and simple passwords ----
+    @Test fun passwordIsHiddenUntilShownAndCanBeHiddenAgain() {
+        typeInto("password", "simple")
+        rule.onNodeWithTag("password").assert(!hasText("simple", substring = true))
+        rule.onNodeWithTag("toggle-password").performClick()
+        rule.onNodeWithTag("password").assert(hasText("simple", substring = true))
+        rule.onNodeWithTag("toggle-password").performClick()
+        rule.onNodeWithTag("password").assert(!hasText("simple", substring = true))
+    }
+
+    @Test fun signUpAcceptsASimplePassword() {
+        rule.onNodeWithTag("toggleMode").performClick()
+        typeInto("email", "simple.user@example.com"); typeInto("password", "1"); typeInto("code", FakeBackend.VERIFICATION_CODE)
+        rule.onNodeWithTag("submit").performClick()
+        waitForTag("tab-add")
+    }
+
+    @Test fun wifiPasswordCanBeShown() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        typeInto("wifi-password", "homewifi1")
+        rule.onNodeWithTag("wifi-password").assert(!hasText("homewifi1", substring = true))
+        rule.onNodeWithTag("toggle-wifi-password").performClick()
+        rule.onNodeWithTag("wifi-password").assert(hasText("homewifi1", substring = true))
     }
 
     // ---- UI2/UI3: device list and toggle ----

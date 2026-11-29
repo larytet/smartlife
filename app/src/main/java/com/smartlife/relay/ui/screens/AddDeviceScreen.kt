@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -119,6 +121,7 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
     val ui by vm.ui.collectAsState()
     var ssid by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var showWifiPassword by rememberSaveable { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         // Scanning needs only the scan permission; names and connecting also need BLUETOOTH_CONNECT.
@@ -144,7 +147,13 @@ fun AddDeviceScreen(c: AppContainer, onDone: () -> Unit) {
                     Text("Devices need a 2.4 GHz network.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(ssid, { ssid = it }, label = { Text("Network name (SSID)") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("ssid"))
                     OutlinedTextField(password, { password = it }, label = { Text("Wi-Fi password") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("wifi-password"))
+                        visualTransformation = if (showWifiPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton({ showWifiPassword = !showWifiPassword }, modifier = Modifier.testTag("toggle-wifi-password")) {
+                                Text(if (showWifiPassword) "Hide" else "Show")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("wifi-password"))
                     ui.failure?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("pair-error")) }
                     Button({ vm.pair(ssid.trim(), password) }, Modifier.fillMaxWidth().testTag("pair-start"), enabled = ssid.isNotBlank()) {
                         Text(if (ui.failure != null) "Try again" else "Pair")
