@@ -10,6 +10,7 @@ client is implemented and unit-tested against a simulator, and is not wired into
 ## Target hardware
 Switches (WiFi relays) from the OEM EARU that the app is being developed against:
 - EAWCBT-J
+- EAWCBT-P
 - EAYCBM-TY-WF-1P
 
 ## Layout
