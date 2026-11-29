@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
@@ -87,7 +89,8 @@ fun HomeScreen(c: AppContainer, onOpen: (String) -> Unit) {
             if (ui.loaded && ui.devices.isEmpty()) {
                 Text("No devices here yet. Use the Add tab to pair one.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("empty"))
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // One column on a phone, several on a TV or tablet.
+            LazyVerticalGrid(GridCells.Adaptive(360.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(ui.devices, key = { it.id }) { d -> DeviceCard(d, vm, onOpen) }
             }
         }

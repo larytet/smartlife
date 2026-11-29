@@ -47,13 +47,31 @@ class LanDirectory(
     private val heard = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var lastError: String? = null
 
-    /** Runs [block] on a fresh session. A cached address that no longer answers is dropped and looked up again. */
+    /** Links a push listener holds open. A device accepts few TCP connections, so requests use these before opening another. */
+    private val live = ConcurrentHashMap<String, Lan35.Link>()
+    internal fun attach(id: String, link: Lan35.Link) { live[id] = link }
+    internal fun detach(id: String, link: Lan35.Link) { live.remove(id, link) }
+
+    /** Runs [block] on the open push link when there is one, otherwise on a fresh session (see [resolve]). */
     suspend fun <T> withLink(id: String, block: (Lan35.Link) -> T): T = withContext(Dispatchers.IO) {
+        live[id]?.let { link ->
+            runCatching { block(link) }
+                .onSuccess { lastError = null; return@withContext it }
+                .onFailure { log("push link to $id failed (${it.javaClass.simpleName}); opening a new session") }
+        }
+        resolve(id) { host, key -> open(host, key).use(block) }
+    }
+
+    /** A new session the caller must close; looks the device up like [withLink] does. */
+    suspend fun openLink(id: String): Lan35.Link = withContext(Dispatchers.IO) { resolve(id) { host, key -> open(host, key) } }
+
+    /** Runs [attempt] with the device's address and key. A cached address that no longer answers is dropped and looked up again. */
+    private fun <T> resolve(id: String, attempt: (host: String, key: String) -> T): T {
         val dev = store.devices.value.firstOrNull { it.id == id } ?: error("Unknown device")
         val result = runCatching {
             val cached = hosts[id]
             val viaCache = cached?.let { host ->
-                runCatching { open(host, dev.localKey).use(block) }
+                runCatching { attempt(host, dev.localKey) }
                     .onFailure { log("cached address $host failed: ${it.message}") }.getOrNull()?.let { Holder(it) }
             }
             viaCache?.value ?: run {
@@ -67,13 +85,13 @@ class LanDirectory(
                 }
                 log("discovered $id at $host")
                 hosts[id] = host
-                try { open(host, dev.localKey).use(block) } catch (e: Exception) {
+                try { attempt(host, dev.localKey) } catch (e: Exception) {
                     log("session with $host failed: ${e.javaClass.simpleName}: ${e.message}")
                     val fresh = runCatching { runBlocking { refreshKey(id) } }.getOrNull()
                     if (fresh != null && fresh != dev.localKey) {
                         log("the saved key was out of date; retrying with the current one")
                         store.put(dev.copy(localKey = fresh))
-                        open(host, fresh).use(block)
+                        attempt(host, fresh)
                     } else {
                         throw IllegalStateException("Found the device at $host but could not talk to it: ${e.message ?: e.javaClass.simpleName}", e)
                     }
@@ -81,7 +99,7 @@ class LanDirectory(
             }
         }
         lastError = result.exceptionOrNull()?.let { it.message ?: "Could not reach the device" }
-        result.getOrThrow()
+        return result.getOrThrow()
     }
 
     /** The first address that accepts a session with the device's key, for devices that send no discovery broadcast. */
@@ -122,7 +140,15 @@ class SharedHomeRepository(private val store: SharedDeviceStore) : HomeRepositor
 }
 
 /** Live data points read over the LAN. Only the relay point has a known meaning here, so others are shown by number. */
-class LanStatusRepository(private val dir: LanDirectory, private val clock: () -> Long = System::currentTimeMillis) : StatusRepository {
+class LanStatusRepository(
+    private val dir: LanDirectory,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val push: LanUpdates? = null,
+) : StatusRepository {
+    override fun live(deviceId: String): Flow<DeviceReport> =
+        push?.updates(deviceId)?.map { DeviceReport(items(it), clock()) } ?: kotlinx.coroutines.flow.emptyFlow()
+    override fun pushing(deviceId: String): Boolean = push?.isUp(deviceId) == true
+
     override suspend fun report(deviceId: String): Result<DeviceReport> = runCatching {
         val dps = dir.withLink(deviceId) { it.status(deviceId) }
         DeviceReport(items(dps), clock())

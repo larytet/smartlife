@@ -1,6 +1,15 @@
 package com.smartlife.relay.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
@@ -40,8 +49,16 @@ private data class Tab(val route: String, val label: String, val icon: androidx.
 @Composable
 fun AppRoot(c: AppContainer) {
     val session by c.auth.session.collectAsState()
-    if (session == null) SignInScreen(c) else MainNav(c)
+    // On a TV or tablet the content keeps a readable width instead of stretching across the screen.
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 1280.dp).fillMaxSize()) {
+            if (session == null) SignInScreen(c) else MainNav(c)
+        }
+    }
 }
+
+/** Width from which the tabs move from a bottom bar to a rail at the side (TVs, tablets, landscape). */
+private val WIDE = 720.dp
 
 @Composable
 private fun MainNav(c: AppContainer) {
@@ -52,20 +69,33 @@ private fun MainNav(c: AppContainer) {
         Tab("settings", "Settings", Icons.Default.Settings),
     )
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth >= WIDE
+    val onTab = route in tabs.map { it.route }
+    fun go(t: Tab) = nav.navigate(t.route) {
+        popUpTo("home") { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+    Row(Modifier.fillMaxSize()) {
+    if (wide && onTab) NavigationRail {
+        tabs.forEach { t ->
+            NavigationRailItem(
+                selected = route == t.route, onClick = { go(t) },
+                icon = { Icon(t.icon, contentDescription = t.label) }, label = { Text(t.label) },
+                modifier = Modifier.testTag("tab-${t.route}"),
+            )
+        }
+    }
     Scaffold(
+        modifier = Modifier.weight(1f),
         bottomBar = {
-            if (route in tabs.map { it.route }) {
+            if (!wide && onTab) {
                 NavigationBar {
                     tabs.forEach { t ->
                         NavigationBarItem(
                             selected = route == t.route,
-                            onClick = {
-                                nav.navigate(t.route) {
-                                    popUpTo("home") { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { go(t) },
                             icon = { Icon(t.icon, contentDescription = t.label) },
                             label = { Text(t.label) },
                             modifier = Modifier.testTag("tab-${t.route}"),
@@ -87,5 +117,7 @@ private fun MainNav(c: AppContainer) {
                 TimersScreen(c, e.arguments?.getString("id").orEmpty()) { nav.popBackStack() }
             }
         }
+    }
+    }
     }
 }

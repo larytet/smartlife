@@ -5,6 +5,10 @@ import android.net.wifi.WifiManager
 import com.smartlife.relay.data.shared.KeystoreSharedDeviceStore
 import com.smartlife.relay.data.shared.LanDirectory
 import com.smartlife.relay.data.shared.LanStatusRepository
+import com.smartlife.relay.data.shared.LanUpdates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.smartlife.relay.data.shared.LanTransport
 import com.smartlife.relay.data.shared.NoCloud
 import com.smartlife.relay.data.dev.PacketLog
@@ -49,11 +53,13 @@ object SharedContainer {
             val lock = wm.createMulticastLock("smartlife-lan").apply { setReferenceCounted(false); acquire() }
             try { listen() } finally { lock.release() }
         })
+        val updates = LanUpdates(dir, CoroutineScope(SupervisorJob() + Dispatchers.Default), log = { android.util.Log.d("SmartLifeLan", it) })
         val controller = RoutingDeviceController(
             cloud = NoCloud(dir),
             lan = LanTransport(dir),
             initial = { id -> DeviceState(id, on = false, online = true, updatedAtMs = 0) },
             lanTimeoutMs = 15_000,
+            push = updates,
         )
         return AppContainer(
             backend = FakeBackend(),
@@ -67,7 +73,7 @@ object SharedContainer {
             wifi = wifi,
             pairingKeys = keys,
             developerOptions = true,
-            status = LanStatusRepository(dir),
+            status = LanStatusRepository(dir, push = updates),
             devices = controller,
             canRemoveDevices = true,
             canEditTimers = false,

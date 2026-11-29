@@ -17,6 +17,12 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
@@ -31,6 +37,8 @@ object Lan35 {
     const val CMD_START = 0x03
     const val CMD_RESP = 0x04
     const val CMD_FINISH = 0x05
+    const val CMD_STATUS = 0x08       // pushed by the device when a data point changes
+    const val CMD_HEARTBEAT = 0x09
     const val CMD_CONTROL = 0x0D
     const val CMD_QUERY = 0x10
 
@@ -94,8 +102,31 @@ object Lan35 {
     class Link private constructor(private val socket: Socket, private val sessionKey: ByteArray, private val peer: String = "") : AutoCloseable {
         private val input = DataInputStream(socket.getInputStream())
         private var seq = 1
+        private val sendLock = Any()
+        private val requestLock = Any()
+        private val pending = ConcurrentHashMap<Int, CompletableFuture<V35Frame.Parsed>>()
+
+        /** True once [pump] owns the reading: requests then wait for their answer from it instead of reading themselves. */
+        @Volatile var multiplexed = false
+
+        /** Number of frames received since the link opened; a listener watches it to tell a silent device from a quiet one. */
+        val framesRead = AtomicLong()
 
         fun request(cmd: Int, payload: ByteArray, readTimeoutMs: Int = 3000): V35Frame.Parsed {
+            if (multiplexed) return synchronized(requestLock) {
+                val reply = CompletableFuture<V35Frame.Parsed>()
+                pending[cmd] = reply
+                try {
+                    send(cmd, payload, sessionKey)
+                    reply.get(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                } catch (e: TimeoutException) {
+                    throw FrameException("No answer to command $cmd")
+                } catch (e: ExecutionException) {
+                    throw e.cause ?: e
+                } finally {
+                    pending.remove(cmd, reply)
+                }
+            }
             socket.soTimeout = readTimeoutMs
             send(cmd, payload, sessionKey)
             repeat(6) {
@@ -105,12 +136,36 @@ object Lan35 {
             throw FrameException("No answer to command $cmd")
         }
 
-        private fun send(cmd: Int, payload: ByteArray, key: ByteArray) {
+        private fun send(cmd: Int, payload: ByteArray, key: ByteArray) = synchronized(sendLock) {
             val frame = V35Frame.serialize(seq, cmd, payload, key)
             PacketLog.record(true, peer, cmd, seq, frame.size, payload)
             seq++
             socket.getOutputStream().apply { write(frame); flush() }
         }
+
+        /**
+         * Reads frames until the socket closes (then throws), handing each to [onFrame] after completing the request it
+         * answers. Set [multiplexed] first so requests made meanwhile are answered from here. Blocks; another thread ends it
+         * by closing the link.
+         */
+        fun pump(onFrame: (V35Frame.Parsed) -> Unit) {
+            multiplexed = true
+            socket.soTimeout = 0
+            try {
+                while (true) {
+                    val f = readFrame(sessionKey)
+                    framesRead.incrementAndGet()
+                    pending.remove(f.type)?.complete(f)
+                    onFrame(f)
+                }
+            } finally {
+                multiplexed = false
+                pending.values.forEach { it.completeExceptionally(java.io.IOException("Link closed")) }
+            }
+        }
+
+        /** Keep-alive; the device answers with a frame of the same command. */
+        fun heartbeat() = send(CMD_HEARTBEAT, ByteArray(0), sessionKey)
 
         private fun readFrame(key: ByteArray): V35Frame.Parsed {
             val head = ByteArray(V35Frame.HEAD_LEN).also(input::readFully)

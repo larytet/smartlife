@@ -56,6 +56,15 @@ interface LanPort : DeviceTransport {
     fun lastSeenMs(deviceId: String): Long?
 }
 
+/** State a device sends by itself, without being asked. */
+interface PushPort {
+    /** The relay state each time the device reports it. Collecting keeps a connection to the device open. */
+    fun relay(deviceId: String): Flow<Boolean>
+
+    /** True while the connection is open, so asking the device again would add nothing. */
+    fun isUp(deviceId: String): Boolean
+}
+
 /** Lists nearby Wi-Fi networks, for picking the home network during pairing. */
 interface WifiScanner {
     suspend fun scan(): Result<List<WifiNetwork>>
@@ -64,6 +73,12 @@ interface WifiScanner {
 /** What a device last reported: relay state and, for meters, voltage, current, power, energy and temperature. */
 interface StatusRepository {
     suspend fun report(deviceId: String): Result<DeviceReport>
+
+    /** Reports the device pushes by itself; empty when it cannot. Collecting keeps a connection open. */
+    fun live(deviceId: String): Flow<DeviceReport> = kotlinx.coroutines.flow.emptyFlow()
+
+    /** True while [live] is connected, so [report] need not be polled. */
+    fun pushing(deviceId: String): Boolean = false
 }
 
 /** Names shown in the app. Stored on the phone only; nothing is written to the device or to the cloud account. */

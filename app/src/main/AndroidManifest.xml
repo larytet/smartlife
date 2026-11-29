@@ -19,11 +19,15 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- Android TV: no touch screen, no Bluetooth LE or Wi-Fi scanning required to install; a TV can still control devices over the LAN. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
         android:name=".SmartLifeApp"
         android:allowBackup="false"
         android:icon="@android:drawable/ic_menu_compass"
+        android:banner="@drawable/tv_banner"
         android:label="@string/app_name"
         android:supportsRtl="true"
         tools:replace="android:supportsRtl"
@@ -35,6 +39,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
     </application>

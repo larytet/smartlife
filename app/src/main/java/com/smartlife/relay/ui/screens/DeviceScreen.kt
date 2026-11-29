@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -88,6 +90,11 @@ class DeviceViewModel(
     private val _report = MutableStateFlow(Report())
     val report = _report.asStateFlow()
 
+    /** Follows what the device pushes into the report; ends only when cancelled. No-op for devices that cannot push. */
+    suspend fun listen() = status.live(id).collect { _report.value = Report(it.items, it.fetchedAtMs) }
+    fun pushing() = status.pushing(id)
+    fun hasReport() = _report.value.fetchedAtMs != null
+
     fun toggle(on: Boolean) { viewModelScope.launch { controller.setSwitch(id, on) } }
     fun rename(name: String) { viewModelScope.launch { homes.rename(id, name) } }
     fun remove(done: () -> Unit) { viewModelScope.launch { homes.remove(id); done() } }
@@ -119,9 +126,11 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
     var openSection by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Show the reported status when the page opens and keep it fresh while it is visible.
+    // While the device's push connection is open its reports arrive by themselves; otherwise ask every 15 seconds.
     LaunchedEffect(id) {
+        launch { vm.listen() }
         while (true) {
-            vm.refresh()
+            if (!vm.pushing() || !vm.hasReport()) vm.refresh()
             delay(15_000)
         }
     }
@@ -135,8 +144,9 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
             },
         )
     }) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.fillMaxSize().padding(pad).padding(24.dp).verticalScroll(rememberScrollState()),
+            Modifier.widthIn(max = 640.dp).fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -169,6 +179,7 @@ fun DeviceScreen(c: AppContainer, id: String, onBack: () -> Unit, onTimers: (Str
                 }
                 c.sharing?.let { sharing -> Section("Share device", "share", openSection == "share", { openSection = if (it) "share" else null }) { ShareContent(sharing, id) } }
             }
+        }
         }
     }
 
