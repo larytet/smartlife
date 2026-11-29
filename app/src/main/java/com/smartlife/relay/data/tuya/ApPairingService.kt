@@ -64,7 +64,7 @@ class ApPairingService(
         try {
             emit(PairingEvent.Progress("Requesting a pairing token", 5))
             val token = cloud.pairingToken()
-            val known = cloud.devices().map { it.id }.toSet()
+            val before = cloud.devices().associate { it.id to it }
 
             emit(PairingEvent.Progress("Joining the device's hotspot. Approve the Android prompt", 20))
             connection = hotspot.connect(candidate.id)
@@ -93,7 +93,9 @@ class ApPairingService(
             val deadline = System.currentTimeMillis() + registrationWaitMs
             while (System.currentTimeMillis() < deadline) {
                 val found = try {
-                    cloud.devices().firstOrNull { it.id !in known && (it.uuid in ids || it.id in ids) }
+                    cloud.devices().firstOrNull {
+                        (it.uuid in ids || it.id in ids) && isFresh(it, before[it.id])
+                    }
                 } catch (e: CloudException) {
                     null                   // the phone may not be back online yet; keep trying
                 }
@@ -114,4 +116,11 @@ class ApPairingService(
             connection?.close()
         }
     }
+
+    /**
+     * A device that was already in the account keeps its id when it is set up again, so "not seen before" would never
+     * match. It counts as registered again when it got a new local key (a reset issues one) or came back online.
+     */
+    private fun isFresh(now: CloudDevice, earlier: CloudDevice?): Boolean =
+        earlier == null || (now.localKey != null && now.localKey != earlier.localKey) || (now.online && !earlier.online)
 }
