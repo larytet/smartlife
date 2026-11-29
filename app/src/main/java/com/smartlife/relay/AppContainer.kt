@@ -1,6 +1,7 @@
 package com.smartlife.relay
 
 import com.smartlife.relay.data.ble.BleScanner
+import com.smartlife.relay.data.shared.PairingKeys
 import com.smartlife.relay.data.fake.FakeBackend
 import com.smartlife.relay.data.fake.FakeWifiScanner
 import com.smartlife.relay.data.google.GoogleSignIn
@@ -35,7 +36,8 @@ class AppContainer(
     val canEditTimers: Boolean = true,
     /** Null hides sharing. Otherwise it builds share codes and, when [SharingService.canImport], accepts them. */
     val sharing: SharingService? = null,
-    /** False in the build without cloud keys, where devices only arrive through share codes. */
+    /** Where the project keys for pairing are kept; null hides that part of Settings. */
+    val pairingKeys: PairingKeys? = null,
     val canPair: Boolean = true,
 ) {
     val devices: DeviceController = devices ?: RoutingDeviceController(

@@ -2,10 +2,10 @@
 
 Home-automation app similar to Tuya Smart Life. Controls Tuya WiFi devices (first target: a WiFi relay).
 
-**Status: UI preview.** The Android app runs on an in-memory backend (`fake` flavor) and starts with **no devices, rooms or
-pairing candidates**; nothing talks to real devices yet. The Add tab lists real Bluetooth LE devices near the phone but
-cannot pair them (it says so). Sample data exists only as `FakeBackend.demo()` for tests. The LAN protocol 3.3
-client is implemented and unit-tested against a simulator, and is not wired into the app yet.
+**Status:** one Android build, with no keys, devices, addresses or accounts inside. Devices come from **share codes**
+(QR or pasted text) or from **pairing** with your Tuya project keys typed in once (Settings; stored encrypted). Control
+is over the local network (protocol 3.5, `protocols/EARU/lan-3.5.md`), not the Tuya cloud. LAN control is unit-tested
+against a stand-in device and not yet confirmed on a real relay.
 
 ## Target hardware
 Switches (WiFi relays) from the OEM EARU that the app is being developed against:
@@ -23,10 +23,10 @@ Switches (WiFi relays) from the OEM EARU that the app is being developed against
 
 ## Build and test
 ```
-./gradlew :app:testFakeDebugUnitTest            # unit tests (JVM)
-./gradlew :app:connectedFakeDebugAndroidTest    # Compose UI tests, needs an emulator or device
-./gradlew :app:assembleFakeDebug                # debug APK
-./gradlew :app:assembleFakeRelease :app:bundleFakeRelease   # signed APK + AAB
+./gradlew :app:testDebugUnitTest            # unit tests (JVM)
+./gradlew :app:connectedDebugAndroidTest    # Compose UI tests, needs an emulator or device
+./gradlew :app:assembleDebug                # debug APK
+./gradlew :app:assembleRelease              # signed APK
 ```
 Release signing reads `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without it the
 release build is unsigned. Demo login: `demo@smartlife.test` / `demo-password`, or sign up with code `123456`.
@@ -65,33 +65,27 @@ in your account and can be switched through the cloud API. `tools/tuya_ez.py` (E
 on hardware.
 
 ### Do I need a Tuya account?
-- **Using the app: no sign-in at all.** The `real` build has no login screen; the project keys are the credential.
+- **Using the app: no sign-in at all**, and no keys are needed to control devices or to import shared ones.
 - **Setting up:** a free Tuya developer account and cloud project (steps 1 and 2), plus **one** Smart Life account linked
   to it with a one-time QR scan (step 3). Activating a device registers it in the cloud under that account, which is why
   the pairing token is issued for it. After that the account is never used interactively.
 - Only flashing different firmware on the device avoids Tuya's cloud completely; that is not covered here.
 
 ## Android app
-Two flavors, which install side by side:
+A single build (app id `com.smartlife.relay`, name SmartLife). Nothing secret is compiled in, so the APK can be published.
 
-| Flavor | Backend | Contains cloud keys | Publishable |
-|---|---|---|---|
-| `fake` | in-memory demo; starts empty, no invented devices | no | yes |
-| `real` (app id `.real`) | your Tuya cloud project: lists your devices, shows their reported status, switches them, pairs new ones by AP mode | **yes, compiled in from `tuya.toml`** | **never** |
-
-```
-./gradlew :app:assembleRealRelease      # needs tuya.toml and keystore.properties; do NOT upload this APK anywhere
-adb install -r app/build/outputs/apk/real/release/app-real-release.apk
-```
-In the `real` build:
-- Tapping a device shows what it last reported through the cloud (relay state; for a meter, voltage, current, power,
-  energy, temperature, faults). A meter's readings can be older than the device's last report of other points.
-- Long-pressing the device name renames it. The name is a label stored on the phone only; nothing is written to the
-  device or the account.
-- **Add** guides you through AP-mode pairing: it finds the `SmartLife-XXXX` hotspot, lists nearby 2.4 GHz networks to
-  pick from, joins the hotspot (Android asks you to approve it), sends the details, and waits for the device to register.
-  Needs Android 10 or newer and the nearby-devices (or location) permission.
-- Timers are not available for real devices yet, and removing devices is not offered.
+- **Devices** are held on the phone, encrypted with an Android Keystore key. They arrive by pairing or by a share code.
+- **Share:** open a device, expand *Share device* for a QR code and a copyable code (`SL1-XXXXX-...`, case-insensitive,
+  with a checksum). On another phone, *Add* takes a pasted code or a scanned QR. The code holds the device id, its LAN
+  key and a name, and nothing else; whoever has it can switch the device from the same Wi-Fi network.
+- **Pairing** needs your Tuya project's Access ID and Secret (not your account password): enter them once under
+  *Settings > Adding new devices*. They are stored encrypted and used only for setup, never for control. **Add** then
+  finds the `SmartLife-XXXX` hotspot, lists nearby 2.4 GHz networks, joins the hotspot (Android asks you to approve it),
+  sends the details, waits for the device to register and keeps its local key on the phone. Needs Android 10+ and the
+  nearby-devices (or location) permission.
+- Tapping a device shows its live data points (relay state; other points by number). Long-pressing the name renames it
+  (a label on the phone only). Timers and the Tuya cloud account's devices are not used.
+- `./gradlew :app:assembleRelease` signs with `keystore.properties`.
 
 ## Secrets
 Never committed (see `.gitignore`): `tuya.toml` (Tuya App SDK and cloud keys), `.env` (see `.env.example`),

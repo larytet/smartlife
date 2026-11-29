@@ -7,7 +7,12 @@ import com.smartlife.relay.data.shared.LanDirectory
 import com.smartlife.relay.data.shared.LanStatusRepository
 import com.smartlife.relay.data.shared.LanTransport
 import com.smartlife.relay.data.shared.NoCloud
-import com.smartlife.relay.data.shared.NoPairing
+import com.smartlife.relay.data.shared.KeyedPairing
+import com.smartlife.relay.data.shared.KeystorePairingKeys
+import com.smartlife.relay.data.shared.PairingKeys
+import com.smartlife.relay.data.tuya.AndroidHotspotConnector
+import com.smartlife.relay.data.tuya.AndroidWifiScanner
+import com.smartlife.relay.data.tuya.TuyaCloudClient
 import com.smartlife.relay.data.shared.NoTimers
 import com.smartlife.relay.data.shared.SharedDeviceStore
 import com.smartlife.relay.data.shared.SharedHomeRepository
@@ -18,11 +23,17 @@ import com.smartlife.relay.domain.DeviceState
 import com.smartlife.relay.domain.RoutingDeviceController
 
 /**
- * Wiring of the build that contains no device, network or account data: devices come from share codes, are stored
- * encrypted on the phone, and are controlled over the local network only. No Tuya cloud keys are involved.
+ * Wiring of the one build, which contains no device, network, account or key data: devices come from share codes or
+ * from pairing (with project keys the user types in), are stored encrypted on the phone, and are controlled over the
+ * local network only.
  */
 object SharedContainer {
-    fun create(context: Context, store: SharedDeviceStore = KeystoreSharedDeviceStore(context)): AppContainer {
+    fun create(
+        context: Context,
+        store: SharedDeviceStore = KeystoreSharedDeviceStore(context),
+        keys: PairingKeys = KeystorePairingKeys(context),
+    ): AppContainer {
+        val wifi = AndroidWifiScanner(context)
         val dir = LanDirectory(store)
         val controller = RoutingDeviceController(
             cloud = NoCloud(dir),
@@ -35,13 +46,14 @@ object SharedContainer {
             auth = ProjectAuth("This phone"),
             homes = SharedHomeRepository(store),
             timers = NoTimers(),
-            pairing = NoPairing(),
+            pairing = KeyedPairing(keys, store, { TuyaCloudClient(it) }, AndroidHotspotConnector(context), wifi),
+            wifi = wifi,
+            pairingKeys = keys,
             status = LanStatusRepository(dir),
             devices = controller,
             canRemoveDevices = true,
             canEditTimers = false,
             sharing = StoreSharing(store),
-            canPair = false,
         )
     }
 }

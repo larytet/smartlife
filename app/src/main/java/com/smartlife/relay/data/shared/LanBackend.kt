@@ -108,7 +108,7 @@ class NoTimers : TimerRepository {
     override suspend fun delete(timerId: String) = Unit
 }
 
-/** Pairing needs the Tuya cloud, which this build does not contain. Devices arrive through share codes instead. */
+/** Pairing without keys: reports that keys are missing (devices can still arrive through share codes). */
 class NoPairing : PairingService {
     override fun candidates(): Flow<PairCandidate> = kotlinx.coroutines.flow.emptyFlow()
     override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> =
@@ -122,4 +122,39 @@ class StoreSharing(private val store: SharedDeviceStore) : SharingService {
         store.devices.value.firstOrNull { it.id == deviceId }?.let { Result.success(it) }
             ?: Result.failure(IllegalStateException("This device is not known to the app"))
     override fun import(device: SharedDevice) = store.put(device)
+}
+
+/**
+ * Sets a device up with the project keys the user entered (they give out the pairing token), then keeps the device and
+ * its local key on this phone only. Without keys it reports that they are needed. The cloud is used for setup, not
+ * for control.
+ */
+class KeyedPairing(
+    private val keys: PairingKeys,
+    private val store: SharedDeviceStore,
+    private val cloudFor: (com.smartlife.relay.data.tuya.CloudConfig) -> com.smartlife.relay.data.tuya.TuyaCloud,
+    private val hotspot: com.smartlife.relay.data.tuya.HotspotConnector,
+    private val scanner: com.smartlife.relay.domain.WifiScanner,
+    private val inner: (com.smartlife.relay.data.tuya.TuyaCloud) -> PairingService = {
+        com.smartlife.relay.data.tuya.ApPairingService(it, hotspot, scanner)
+    },
+) : PairingService {
+    // Looking for the setup hotspot needs no keys.
+    override fun candidates(): Flow<PairCandidate> =
+        com.smartlife.relay.data.tuya.ApPairingService(cloudFor(com.smartlife.relay.data.tuya.CloudConfig("", "")), hotspot, scanner).candidates()
+
+    override fun pair(candidate: PairCandidate, ssid: String, password: String): Flow<PairingEvent> = kotlinx.coroutines.flow.flow {
+        val config = keys.config.value
+        if (config == null) { emit(PairingEvent.Failed(PairFailure.NEEDS_KEYS)); return@flow }
+        val cloud = cloudFor(config)
+        inner(cloud).pair(candidate, ssid, password).collect { event ->
+            if (event is PairingEvent.Done) {
+                val found = runCatching { cloud.devices().firstOrNull { it.id == event.device.id } }.getOrNull()
+                val key = found?.localKey
+                if (key.isNullOrBlank()) { emit(PairingEvent.Failed(PairFailure.CLOUD_ERROR)); return@collect }
+                store.put(SharedDevice(event.device.id, key, event.device.name))
+            }
+            emit(event)
+        }
+    }
 }

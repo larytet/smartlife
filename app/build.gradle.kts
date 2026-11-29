@@ -19,22 +19,6 @@ val localProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-// Cloud project keys for the "real" flavor, read from the [cloud] section of tuya.toml (gitignored). They are used to
-// request pairing tokens and to list/switch devices, and are compiled into that flavor only: never publish a real build.
-val tuyaCloud: Map<String, String> = run {
-    val f = rootProject.file("tuya.toml")
-    val out = mutableMapOf<String, String>()
-    if (f.exists()) {
-        var inCloud = false
-        f.forEachLine { raw ->
-            val line = raw.trim()
-            if (line.startsWith("[")) inCloud = line == "[cloud]"
-            else if (inCloud) Regex("""(\w+)\s*=\s*"([^"]*)"""").matchEntire(line)?.let { out[it.groupValues[1]] = it.groupValues[2] }
-        }
-    }
-    out
-}
-
 android {
     namespace = "com.smartlife.relay"
     compileSdk = 35
@@ -49,26 +33,6 @@ android {
         // OAuth "Web application" client ID of the Google Cloud project; empty hides Google sign-in.
         // Read from local.properties (gitignored): google.webClientId=...
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${localProps.getProperty("google.webClientId", "")}\"")
-    }
-
-    // "fake" runs entirely on the in-memory backend and contains no keys (this is the flavor that may be published).
-    // "real" talks to the Tuya cloud with the project keys from tuya.toml and installs next to "fake".
-    flavorDimensions += "backend"
-    productFlavors {
-        create("fake") {
-            dimension = "backend"
-            buildConfigField("String", "TUYA_CLOUD_ACCESS_ID", "\"\"")
-            buildConfigField("String", "TUYA_CLOUD_ACCESS_SECRET", "\"\"")
-            buildConfigField("String", "TUYA_CLOUD_REGION", "\"eu\"")
-        }
-        create("real") {
-            dimension = "backend"
-            applicationIdSuffix = ".real"
-            versionNameSuffix = "-real"
-            buildConfigField("String", "TUYA_CLOUD_ACCESS_ID", "\"${tuyaCloud["access_id"] ?: ""}\"")
-            buildConfigField("String", "TUYA_CLOUD_ACCESS_SECRET", "\"${tuyaCloud["access_secret"] ?: ""}\"")
-            buildConfigField("String", "TUYA_CLOUD_REGION", "\"${tuyaCloud["region"] ?: "eu"}\"")
-        }
     }
 
     signingConfigs {

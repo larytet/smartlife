@@ -66,6 +66,7 @@ enum class PairFailure(val message: String) {
     NOT_IN_PAIRING_MODE("The device is not in pairing mode"),
     TIMEOUT("Pairing timed out"),
     NOT_SUPPORTED("Pairing is not available in this build yet: no Tuya backend is connected"),
+    NEEDS_KEYS("To add new devices, enter your Tuya project keys in Settings first. They are only used to set up devices"),
     NOT_A_SETUP_HOTSPOT("Only a device in Wi-Fi setup mode can be paired: hold its button until the light blinks slowly, then pick the SmartLife-XXXX entry"),
     CLOUD_ERROR("Could not reach the Tuya cloud. Check the internet connection and the project keys"),
     HOTSPOT_UNAVAILABLE("Could not join the device's setup hotspot. Approve the Android prompt and keep the device blinking slowly"),

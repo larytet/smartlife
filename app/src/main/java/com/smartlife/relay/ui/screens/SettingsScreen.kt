@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,9 +47,43 @@ fun SettingsScreen(c: AppContainer) {
                 }
                 Switch(lan, { c.lanEnabled.value = it }, modifier = Modifier.testTag("lan-switch"))
             }
-            Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
-            OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
-            Text("Version ${BuildConfig.VERSION_NAME} (${if (BuildConfig.TUYA_CLOUD_ACCESS_ID.isBlank()) "demo backend" else "Tuya cloud"})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            c.pairingKeys?.let { PairingKeysSection(it) }
+            if (c.pairingKeys == null) {
+                Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
+                OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
+            }
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Asks for the Tuya project keys once; they are kept encrypted and used only to set up new devices. */
+@Composable
+private fun PairingKeysSection(keys: com.smartlife.relay.data.shared.PairingKeys) {
+    val saved by keys.config.collectAsState()
+    var id by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    var secret by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    var region by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("eu") }
+    var show by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Adding new devices", style = MaterialTheme.typography.titleMedium)
+        if (saved != null) {
+            Text("Project keys are saved on this phone (encrypted).", modifier = Modifier.testTag("keys-saved"))
+            OutlinedButton({ keys.clear() }, Modifier.fillMaxWidth().testTag("keys-clear")) { Text("Remove saved keys") }
+        } else {
+            Text("Setting up a new device needs the Access ID and Access Secret of your Tuya cloud project (not your account password). " +
+                "Enter them once; they are stored encrypted on this phone and are not needed to control devices.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.material3.OutlinedTextField(id, { id = it.trim() }, label = { Text("Access ID") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("keys-id"))
+            androidx.compose.material3.OutlinedTextField(secret, { secret = it.trim() }, label = { Text("Access Secret") }, singleLine = true,
+                visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                trailingIcon = { androidx.compose.material3.TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") } },
+                modifier = Modifier.fillMaxWidth().testTag("keys-secret"))
+            androidx.compose.material3.OutlinedTextField(region, { region = it.trim().lowercase() }, label = { Text("Data center: eu, us, cn or in") },
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("keys-region"))
+            androidx.compose.material3.Button({ keys.save(com.smartlife.relay.data.tuya.CloudConfig(id, secret, region.ifBlank { "eu" })); id = ""; secret = "" },
+                enabled = id.isNotBlank() && secret.isNotBlank(), modifier = Modifier.fillMaxWidth().testTag("keys-save")) { Text("Save keys") }
         }
     }
 }
