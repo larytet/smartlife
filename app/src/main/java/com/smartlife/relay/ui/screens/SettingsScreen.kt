@@ -55,6 +55,10 @@ fun SettingsScreen(c: AppContainer) {
             if (c.developerOptions) DevelopmentSection()
             Text("Account: ${session?.email.orEmpty()}", modifier = Modifier.testTag("account"))
             OutlinedButton({ c.auth.logout() }, Modifier.fillMaxWidth().testTag("sign-out")) { Text("Sign out") }
+            Text("About DeviceDock", style = MaterialTheme.typography.titleMedium)
+            Text("DeviceDock controls Tuya-enabled relays and other Tuya Wi-Fi devices from this phone, over your home network. " +
+                "Add a device by setting it up here or with a share code from another phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("about"))
             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

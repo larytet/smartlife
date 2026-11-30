@@ -1,6 +1,6 @@
 # smartlife
 
-Home-automation app similar to Tuya Smart Life. Controls Tuya WiFi devices (first target: a WiFi relay).
+**DeviceDock** is an Android home-automation app for Tuya-enabled relays and other Tuya WiFi devices (first target: a WiFi relay), similar to Tuya Smart Life.
 
 **Status:** one Android build with no devices, addresses or accounts inside. Devices come from **share codes**
 (QR or pasted text) or from **pairing** with Tuya project keys (a compiled-in default, replaceable in Settings). Control

@@ -72,9 +72,9 @@ fun ShareContent(sharing: SharingService, deviceId: String) {
             else -> {
                 qr?.let { Image(it, "QR code of the share code", Modifier.size(240.dp).testTag("share-qr")) }
                 SelectionContainer { Text(code, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("share-code")) }
-                OutlinedButton({ copy(context, "SmartLife share code", code) }, Modifier.fillMaxWidth().testTag("share-copy")) { Text("Copy code") }
+                OutlinedButton({ copy(context, "DeviceDock share code", code) }, Modifier.fillMaxWidth().testTag("share-copy")) { Text("Copy code") }
                 Text(
-                    "Scan the QR code, or paste the code, in the SmartLife app on the other phone. Whoever has it can switch this device " +
+                    "Scan the QR code, or paste the code, in the DeviceDock app on the other phone. Whoever has it can switch this device " +
                         "from the same Wi-Fi network, so share it only with people you trust. Anyone you give it to can pass it on.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
