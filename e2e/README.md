@@ -77,6 +77,11 @@ Preconditions: the laptop's Bluetooth works (`tools/tuya_ble_pair.py` has paired
    - Not found or unknown method: go to B2.
 3. Pair it again with `tools/tuya_ble_pair.py`. Pass: it registers and answers `GET /v1.0/devices/{id}/status`.
 
+Findings so far (laptop, `tools/tuya_ble_reset.py` and `tools/tuya_cloud_reset.py`):
+- **Project API:** `GET /v1.0/devices/{id}` answers `1106 permission deny` for the device paired through the app account (larytet.android). That account has not scanned the project's link-app QR code, so the project cannot see its devices at all (`authorized-login` says code 2427). Link the account under the project's Devices, Link App Account first; until then reset-factory cannot even be tried.
+- **BLE 0x0006:** on a module in pairing mode, after device info and pair, the module answers the reset message with one 33-byte mode 0x0F message that decrypts under neither key11 nor key12, and keeps advertising. Whether it reset is unknown, because a module in pairing mode is already unbound. Mode 0x0F is the unknown key from protocols.md 2.8.
+- **Registered module over BLE:** a module that is still bound to the account answered device info with a mode 0x0E message (33 bytes) that does not decrypt with key11. Not understood.
+
 ### B2. Fallbacks, in this order
 1. `DELETE /v1.0/devices/{id}` (remove). The module resets on its next cloud connect, so power-cycle it.
 2. The app gateway's remove call: capture it from the SDK debug log (`-Ptuya.debug=true`) while removing the device in the Smart Life app, then call it from the Kotlin client.
