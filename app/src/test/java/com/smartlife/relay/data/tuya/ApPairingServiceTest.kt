@@ -193,4 +193,23 @@ class ApPairingServiceTest {
         val scanned = listOf(WifiNetwork("A", 2412, -80), WifiNetwork("A", 2462, -50), WifiNetwork("B", 2437, -60))
         assertEquals(listOf("A" to -50, "B" to -60), networkChoices(scanned).map { it.ssid to it.level })
     }
+
+    @Test fun `the picker lists 2_4 GHz networks first and the 5 GHz only ones after, strongest first`() {
+        val all = listOf(NetworkChoice("Five", -30, true), NetworkChoice("A", -40, false), NetworkChoice("B", -60, false), NetworkChoice("FiveToo", -70, true))
+        val lists = networkLists(all, "")
+        assertEquals(listOf("A", "B"), lists.usable.map { it.ssid })
+        assertEquals(listOf("Five", "FiveToo"), lists.fiveGhzOnly.map { it.ssid })
+    }
+
+    @Test fun `the picker search ignores case and trims spaces`() {
+        val all = listOf(NetworkChoice("HomeNet", -40, false), NetworkChoice("Office", -50, false), NetworkChoice("home-5g", -45, true))
+        val lists = networkLists(all, "  HOME ")
+        assertEquals(listOf("HomeNet"), lists.usable.map { it.ssid })
+        assertEquals(listOf("home-5g"), lists.fiveGhzOnly.map { it.ssid })
+        assertEquals(NetworkLists(emptyList(), emptyList()), networkLists(all, "zzz"))
+    }
+
+    @Test fun `signal strength maps to one to four bars`() {
+        assertEquals(listOf(4, 4, 3, 2, 1), listOf(-30, -55, -60, -75, -90).map(::signalBars).let { listOf(it[0], it[1], it[2], it[3] , it[4]) })
+    }
 }

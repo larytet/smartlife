@@ -86,6 +86,15 @@ class AppFlowsTest {
         rule.onNodeWithTag(tag).performTextInput(text)
     }
 
+    /** Types a network name on the "Other network" screen of the Wi-Fi step, as for a hidden network. */
+    private fun enterNetworkByName(name: String) {
+        rule.onNodeWithTag("wifi-change").performClick()
+        waitForTag("network-other")
+        rule.onNodeWithTag("network-other").performClick()
+        typeInto("ssid", name)
+        rule.onNodeWithTag("ssid-next").performClick()
+    }
+
     private fun signInDemo() {
         typeInto("email", FakeBackend.DEMO_EMAIL)
         typeInto("password", FakeBackend.DEMO_PASSWORD)
@@ -303,11 +312,35 @@ class AppFlowsTest {
         rule.onNodeWithTag("scan").performClick()
         waitForTag("candidate-cand-1")
         rule.onNodeWithTag("candidate-cand-1").performClick()
-        typeInto("ssid", "HomeWifi"); typeInto("wifi-password", "correct horse")
+        enterNetworkByName("HomeWifi"); typeInto("wifi-password", "correct horse")
         rule.onNodeWithTag("pair-start").performClick()
         waitForTag("pair-done", 10_000)
         rule.onNodeWithTag("pair-finish").performClick()
         waitForTag("device-card-dev-cand-1")
+    }
+
+    @Test fun theNewDeviceCanBeNamedWhenItIsAdded() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        enterNetworkByName("HomeWifi"); typeInto("wifi-password", "correct horse")
+        rule.onNodeWithTag("pair-start").performClick()
+        waitForTag("pair-done", 10_000)
+        typeInto("pair-name", "Porch light")
+        rule.onNodeWithTag("pair-finish").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Porch light")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun theSetupSectionFoldsAndUnfolds() {
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").assertIsDisplayed()                 // open by default: Scan needs no scrolling past anything
+        rule.onNodeWithTag("fold-new").performClick()
+        rule.onAllNodes(hasTestTag("scan")).assertCountEquals(0)
+        rule.onNodeWithTag("fold-new").performClick()
+        rule.onNodeWithTag("scan").assertIsDisplayed()
     }
 
     @Test fun pairingOn5GhzNetworkShowsSpecificError() {
@@ -316,7 +349,7 @@ class AppFlowsTest {
         rule.onNodeWithTag("scan").performClick()
         waitForTag("candidate-cand-2")
         rule.onNodeWithTag("candidate-cand-2").performClick()
-        typeInto("ssid", "HomeWifi-5G"); typeInto("wifi-password", "whatever")
+        enterNetworkByName("HomeWifi-5G"); typeInto("wifi-password", "whatever")
         rule.onNodeWithTag("pair-start").performClick()
         waitForTag("pair-error", 10_000)
         rule.onNodeWithText("This network is 5 GHz; the device needs 2.4 GHz").assertIsDisplayed()
@@ -439,37 +472,59 @@ class AppFlowsTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("device-name") and hasText("Boiler")).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    private fun openNetworkDropdown(scanner: WifiScanner) {
+    private fun openNetworkList(scanner: WifiScanner) {
         launchWith(FakeBackend.demo(), scanner)
         signInDemo()
         rule.onNodeWithTag("tab-add").performClick()
         rule.onNodeWithTag("scan").performClick()
         waitForTag("candidate-cand-1")
         rule.onNodeWithTag("candidate-cand-1").performClick()
-        waitForTag("ssid")
-        rule.onNodeWithTag("ssid").performClick()           // tapping the field opens the drop-down
+        waitForTag("wifi-change")
+        rule.onNodeWithTag("wifi-change").performClick()      // Change opens the full list
     }
 
-    @Test fun wifiNetworksCanBePickedFromTheDropDown() {
-        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 2437, -40), WifiNetwork("Office", 2412, -55), WifiNetwork("SmartLife-AB12", 2437, -50))))
+    @Test fun wifiNetworksCanBePickedFromTheList() {
+        openNetworkList(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 2437, -40), WifiNetwork("Office", 2412, -55), WifiNetwork("SmartLife-AB12", 2437, -50))))
         waitForTag("network-HomeNet")
         waitForTag("network-Office")
         rule.onAllNodes(hasTestTag("network-SmartLife-AB12")).assertCountEquals(0)    // a Tuya setup hotspot is not a home network
         rule.onNodeWithTag("network-HomeNet").performClick()
-        rule.onNodeWithTag("ssid").assertTextContains("HomeNet")
+        rule.onNodeWithTag("ssid-chosen").assertTextContains("HomeNet")
+    }
+
+    @Test fun theSearchBoxNarrowsALongList() {
+        openNetworkList(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 2437, -40), WifiNetwork("Office", 2412, -55), WifiNetwork("OfficeGuest", 2412, -60))))
+        waitForTag("network-HomeNet")
+        typeInto("network-search", "office")
+        rule.onAllNodes(hasTestTag("network-HomeNet")).assertCountEquals(0)
+        rule.onNodeWithTag("network-Office").assertIsDisplayed()
+        rule.onNodeWithTag("network-OfficeGuest").assertIsDisplayed()
+        typeInto("network-search", "zzz")
+        waitForTag("networks-no-match")
+    }
+
+    @Test fun theNetworkThePhoneIsOnIsChosenFromTheStart() {
+        launchWith(FakeBackend.demo(), FakeWifiScanner(listOf(WifiNetwork("HomeNet", 2437, -40)), current = "HomeNet"))
+        signInDemo()
+        rule.onNodeWithTag("tab-add").performClick()
+        rule.onNodeWithTag("scan").performClick()
+        waitForTag("candidate-cand-1")
+        rule.onNodeWithTag("candidate-cand-1").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasTestTag("ssid-chosen") and hasText("HomeNet")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("pair-start").assertIsEnabled()
     }
 
     @Test fun aFiveGhzOnlyNetworkIsListedButFlagged() {
-        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet5G", 5180, -35))))
+        openNetworkList(FakeWifiScanner(listOf(WifiNetwork("HomeNet5G", 5180, -35))))
         waitForTag("network-HomeNet5G")
-        rule.onNodeWithText("HomeNet5G", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("5 GHz only", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("network-HomeNet5G").assertTextContains("5 GHz only", substring = true)
         rule.onNodeWithTag("network-HomeNet5G").performClick()
         waitForTag("only-5ghz-warning")
+        rule.onNodeWithTag("pair-start").assertIsNotEnabled()
     }
 
     @Test fun aDualBandNetworkIsListedOnceAndNotFlagged() {
-        openNetworkDropdown(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 5180, -30), WifiNetwork("HomeNet", 2447, -60))))
+        openNetworkList(FakeWifiScanner(listOf(WifiNetwork("HomeNet", 5180, -30), WifiNetwork("HomeNet", 2447, -60))))
         waitForTag("network-HomeNet")
         rule.onAllNodes(hasText("5 GHz only", substring = true)).assertCountEquals(0)
         rule.onNodeWithTag("network-HomeNet").performClick()
@@ -483,7 +538,7 @@ class AppFlowsTest {
         waitForTag("candidate-cand-1")
         rule.onNodeWithTag("candidate-cand-1").performClick()
         waitForTag("networks-empty")
-        typeInto("ssid", "MyNetwork")
+        enterNetworkByName("MyNetwork")
         rule.onNodeWithTag("pair-start").assertIsEnabled()
     }
 

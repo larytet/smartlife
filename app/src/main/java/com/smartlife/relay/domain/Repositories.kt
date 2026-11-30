@@ -68,6 +68,9 @@ interface PushPort {
 /** Lists nearby Wi-Fi networks, for picking the home network during pairing. */
 interface WifiScanner {
     suspend fun scan(): Result<List<WifiNetwork>>
+
+    /** The name of the network the phone is on now, or null when unknown, not on Wi-Fi, or not allowed to read it. */
+    suspend fun currentSsid(): String? = null
 }
 
 /** What a device last reported: relay state and, for meters, voltage, current, power, energy and temperature. */

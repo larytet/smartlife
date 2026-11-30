@@ -106,6 +106,16 @@ class AndroidWifiScanner(context: Context) : WifiScanner {
     fun requiredPermission(): String = wifiPermission()
 
     @SuppressLint("MissingPermission")
+    override suspend fun currentSsid(): String? {
+        if (ContextCompat.checkSelfPermission(appContext, requiredPermission()) != PackageManager.PERMISSION_GRANTED) return null
+        val wifi = appContext.getSystemService(WifiManager::class.java)
+        @Suppress("DEPRECATION")
+        val ssid = runCatching { wifi.connectionInfo?.ssid }.getOrNull()?.removeSurrounding("\"") ?: return null
+        // a setup hotspot is the device being paired, not the home network
+        return ssid.takeIf { it.isNotBlank() && it != WifiManager.UNKNOWN_SSID && !isSetupHotspot(it) }
+    }
+
+    @SuppressLint("MissingPermission")
     override suspend fun scan(): Result<List<WifiNetwork>> {
         if (ContextCompat.checkSelfPermission(appContext, requiredPermission()) != PackageManager.PERMISSION_GRANTED) {
             return Result.failure(SecurityException("Allow nearby devices / location to list Wi-Fi networks"))

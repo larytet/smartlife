@@ -85,7 +85,7 @@ fun ShareContent(sharing: SharingService, deviceId: String) {
 
 /** Paste a share code or scan its QR code. [onAdded] receives the name of the device that was imported. */
 @Composable
-fun ImportSection(sharing: SharingService, onAdded: (String) -> Unit = {}) {
+fun ImportSection(sharing: SharingService, showTitle: Boolean = true, onAdded: (String) -> Unit = {}) {
     val context = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
@@ -100,7 +100,7 @@ fun ImportSection(sharing: SharingService, onAdded: (String) -> Unit = {}) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Add a shared device", style = MaterialTheme.typography.titleMedium)
+        if (showTitle) Text("Add a shared device", style = MaterialTheme.typography.titleMedium)
         Text("Scan the QR code shown on the other phone, or paste its code. Letter case does not matter.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(text, { text = it; message = null }, label = { Text("Share code") }, minLines = 2,

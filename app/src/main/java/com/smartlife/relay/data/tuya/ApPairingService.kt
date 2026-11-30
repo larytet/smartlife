@@ -29,6 +29,24 @@ fun networkChoices(all: List<WifiNetwork>): List<NetworkChoice> =
         .map { (ssid, same) -> NetworkChoice(ssid, same.maxOf { it.level }, only5Ghz = same.none { it.is24Ghz }) }
         .sortedByDescending { it.level }
 
+/** The networks for the picker: those a device can join (2.4 GHz) first, then the 5 GHz-only ones, each strongest first. */
+data class NetworkLists(val usable: List<NetworkChoice>, val fiveGhzOnly: List<NetworkChoice>)
+
+/** Splits [all] (already strongest first) by band, keeping only names that contain [query] (case does not matter). */
+fun networkLists(all: List<NetworkChoice>, query: String): NetworkLists {
+    val q = query.trim()
+    val hits = all.filter { q.isEmpty() || it.ssid.contains(q, ignoreCase = true) }
+    return NetworkLists(hits.filterNot { it.only5Ghz }, hits.filter { it.only5Ghz })
+}
+
+/** Signal strength as 1 to 4 bars, from the level in dBm. */
+fun signalBars(levelDbm: Int): Int = when {
+    levelDbm >= -55 -> 4
+    levelDbm >= -65 -> 3
+    levelDbm >= -75 -> 2
+    else -> 1
+}
+
 /**
  * Pairs a device by AP mode, with no Tuya app (protocols/EARU/ap-mode.md): get a pairing token from the cloud while
  * still online, join the device's hotspot, hand it the Wi-Fi details, rejoin the home network, then wait until the
