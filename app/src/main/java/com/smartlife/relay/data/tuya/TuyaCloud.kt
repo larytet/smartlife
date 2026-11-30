@@ -49,7 +49,10 @@ data class CloudDevice(
 /** A schedule held in the cloud (for example one set in the Smart Life app). [loops] is 7 digits starting on Sunday. */
 data class CloudSchedule(val id: String, val time: String, val loops: String, val turnOn: Boolean?, val enabled: Boolean, val date: String)
 
-class CloudException(val code: Int?, message: String) : Exception(message)
+open class CloudException(val code: Int?, message: String) : Exception(message)
+
+/** The cloud could not be reached (no network, DNS, timeout). Unlike a refusal by the server, trying again can help. */
+class CloudUnreachable(message: String) : CloudException(null, message)
 
 /** What the app needs from Tuya's cloud: pairing tokens, the account's devices, and switching. */
 interface TuyaCloud {

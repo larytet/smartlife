@@ -130,6 +130,9 @@ class TuyaAppPairing(
             } catch (e: CloudException) {
                 android.util.Log.d("SmartLifePair", "cloud error: ${e.message}")
                 send(PairingEvent.Failed(PairFailure.CLOUD_ERROR))
+            } catch (e: Exception) {          // last resort: the pairer reports its own failures as the two types above
+                android.util.Log.e("SmartLifePair", "unexpected failure", e)
+                send(PairingEvent.Failed(PairFailure.BLUETOOTH_ERROR))
             }
         }.flowOn(kotlinx.coroutines.Dispatchers.Default)          // the radio and the cloud must never block the main thread
 

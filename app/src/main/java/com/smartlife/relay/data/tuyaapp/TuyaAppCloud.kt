@@ -3,12 +3,13 @@ package com.smartlife.relay.data.tuyaapp
 import com.smartlife.relay.data.tuya.CloudDevice
 import com.smartlife.relay.data.tuya.CloudException
 import com.smartlife.relay.data.tuya.CloudSchedule
+import com.smartlife.relay.data.tuya.CloudUnreachable
 import com.smartlife.relay.data.tuya.DataPoint
 import com.smartlife.relay.data.tuya.PairingToken
 import com.smartlife.relay.data.tuya.TuyaCloud
 import com.smartlife.relay.data.tuyaapp.ble.BleCloud
 import com.smartlife.relay.data.tuyaapp.ble.BleKeys
-import kotlinx.coroutines.delay
+import com.smartlife.relay.data.tuyaapp.ble.pollForDevice
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -98,15 +99,13 @@ class TuyaAppCloud(private val client: TuyaAppClient, private val session: () ->
     } as? JsonObject ?: throw CloudException(null, "No server settings")
 
     override suspend fun waitForDevice(token: String, timeoutMs: Long): CloudDevice? {
-        val s = signedIn(); val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
+        val s = signedIn()
+        return pollForDevice(timeoutMs) {
             val r = wrap("check for the new device") {
                 client.call("smartlife.m.device.list.token", "5.0", buildJsonObject { put("token", token) }, s)
             } as? JsonObject
-            ((r?.get("successDevices") as? JsonArray)?.firstOrNull() as? JsonObject)?.let { d -> toDevice(d)?.let { return it } }
-            delay(2_000)
+            ((r?.get("successDevices") as? JsonArray)?.firstOrNull() as? JsonObject)?.let { d -> toDevice(d) }
         }
-        return null
     }
 
     override suspend fun setSwitch(deviceId: String, on: Boolean): Boolean = unsupported()
@@ -116,7 +115,9 @@ class TuyaAppCloud(private val client: TuyaAppClient, private val session: () ->
     private fun unsupported(): Nothing = throw CloudException(null, "Not available through the app account")
 
     private suspend fun <T> wrap(what: String, block: suspend () -> T): T =
-        try { block() } catch (e: TuyaAppException) { throw CloudException(null, "Could not $what: ${e.message}") }
+        try { block() }
+        catch (e: TuyaAppException) { throw CloudException(null, "Could not $what: ${e.message}") }
+        catch (e: java.io.IOException) { throw CloudUnreachable("Could not $what: ${e.message ?: e.javaClass.simpleName}") }
 
     private fun timeZoneOffset(): String {
         val minutes = TimeZone.getDefault().rawOffset / 60_000 + if (TimeZone.getDefault().inDaylightTime(java.util.Date())) TimeZone.getDefault().dstSavings / 60_000 else 0

@@ -1,0 +1,28 @@
+# End-to-end tests. Run from the repository root:
+#
+#   docker compose -f e2e/docker-compose.yml run --rm pairing-sim
+#   PAIR_SOAK=1000 docker compose -f e2e/docker-compose.yml run --rm pairing-sim     # more random pairings
+#
+# pairing-sim runs the real Kotlin pairing code against a simulated module and cloud (no hardware, no network).
+# See e2e/README.md. The reset-factory loop against a real module is not part of compose: it needs the laptop's Bluetooth (e2e/README.md, part B).
+services:
+  pairing-sim:
+    image: ghcr.io/cirruslabs/android-sdk:34
+    working_dir: /work
+    environment:
+      PAIR_SOAK: "${PAIR_SOAK:-100}"
+      GRADLE_USER_HOME: /gradle
+    volumes:
+      - ..:/src:ro                # the repository, read-only; the build runs in a copy so the host's build/ and local.properties are untouched
+      - gradle-cache:/gradle
+      - ./reports:/reports        # JUnit XML and the HTML report land here
+    command:
+      - bash
+      - -ec
+      - |
+        tar -C /src --exclude=./.git --exclude=./build --exclude=./app/build --exclude=./.gradle --exclude=./local.properties --exclude=./tuya.toml -cf - . | tar -C /work -xf -
+        ./gradlew --no-daemon :app:testDebugUnitTest -Ptuya.backend=kotlin --tests '*PairingMatrixTest*' || status=$?
+        rm -rf /reports/pairing-sim && cp -r app/build/reports/tests/testDebugUnitTest /reports/pairing-sim 2>/dev/null || true
+        exit ${status:-0}
+volumes:
+  gradle-cache:
